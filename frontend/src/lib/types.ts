@@ -24,7 +24,7 @@ export interface DocumentItem {
   id: string;
   name: string;
   sizeLabel: string;
-  status: "queued" | "processing" | "ready" | "error";
+  status: "queued" | "processing" | "ready" | "error" | "cancelled";
   addedAt: string;
 }
 

@@ -30,8 +30,8 @@ ENV DATA_DIR=/app/app/data/ \
     UPLOAD_FOLDER=/app/app/data/upload \
     FALKORDB_HOST=falkordb \
     FALKORDB_PORT=6379 \
-    FLASK_HOST=0.0.0.0 \
-    FLASK_PORT=5000
+    API_HOST=0.0.0.0 \
+    API_PORT=5000
 
 RUN mkdir -p /app/app/data/upload \
     /app/app/data/text_sources \
@@ -44,4 +44,4 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD curl -f http://localhost:5000/ || exit 1
 
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "2", "--timeout", "300", "--chdir", "app/src", "main:app"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000", "--app-dir", "app/src", "--timeout-keep-alive", "300"]

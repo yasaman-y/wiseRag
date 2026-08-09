@@ -17,13 +17,13 @@ function isActive(pathname: string, href: string) {
     : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function RightNav() {
+export function LeftNav() {
   const pathname = usePathname();
 
   return (
     <>
-      {/* Desktop / large tablet: right rail */}
-      <aside className="sticky top-0 z-30 hidden h-dvh w-[var(--nav-width)] flex-col items-center gap-5 border-l border-white/40 py-6 pe-2 ps-1 lg:flex">
+      {/* Desktop / large tablet: left rail */}
+      <aside className="left-nav-rail sticky top-0 z-30 hidden h-dvh w-[var(--nav-width)] flex-col items-center gap-5 border-r border-white/40 py-6 pe-1 ps-2 lg:flex">
         <Link
           href="/"
           className="neu-raised-sm flex h-12 w-12 items-center justify-center rounded-full font-display text-lg font-bold text-[var(--neu-accent)] xl:h-14 xl:w-14"

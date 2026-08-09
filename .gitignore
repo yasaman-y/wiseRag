@@ -14,3 +14,8 @@ logs/*
 app/src/__pycache__/
 app/data/upload/*
 !app/data/upload/.gitkeep
+
+# Frontend (also covered by frontend/.gitignore)
+frontend/node_modules/
+frontend/.next/
+frontend/out/

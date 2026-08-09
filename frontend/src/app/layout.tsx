@@ -31,7 +31,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${outfit.variable} ${syne.variable} h-full antialiased`}
     >
-      <body className="min-h-full min-h-dvh">
+      <body className="min-h-full min-h-dvh" suppressHydrationWarning>
         <AppShell>{children}</AppShell>
       </body>
     </html>

@@ -18,3 +18,4 @@ LICENSE
 **/*.ipynb
 app/src/notbooks
 app/src/create_kg.ipynb
+frontend

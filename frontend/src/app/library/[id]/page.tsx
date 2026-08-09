@@ -1,18 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FileUp,
   MessageSquare,
   Network,
   Send,
   AlertTriangle,
+  ExternalLink,
+  Square,
+  Trash2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { NeuButton } from "@/components/ui/NeuButton";
 import { NeuCard } from "@/components/ui/NeuCard";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import {
+  chatWithGraph,
+  deleteBackendGraph,
+  fetchGraph,
+  uploadPdf,
+  type GraphSnapshot,
+  type RagToolApi,
+  type UploadProgress,
+} from "@/lib/api";
 import { useKnowledgeStore } from "@/lib/store";
 import {
   CHUNKING_LABELS,
@@ -24,17 +37,72 @@ import {
 
 type Tab = "documents" | "graph" | "chat";
 
+function formatElapsed(seconds: number) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m > 0 ? `${m}m ${s.toString().padStart(2, "0")}s` : `${s}s`;
+}
+
+function toolToApi(tool: KnowledgeBase["tool"]): RagToolApi {
+  if (tool === "neo4j") return "neo4j";
+  if (tool === "vector") return "vector";
+  return "falkordb";
+}
+
 export default function KnowledgeWorkspacePage() {
   const params = useParams<{ id: string }>();
-  const { getById, addDocument, refresh } = useKnowledgeStore();
+  const router = useRouter();
+  const { getById, addDocument, deleteKnowledge, refresh } = useKnowledgeStore();
   const [kb, setKb] = useState<KnowledgeBase | undefined>();
   const [tab, setTab] = useState<Tab>("documents");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
+  const [progressFile, setProgressFile] = useState("");
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
+  const [graphError, setGraphError] = useState("");
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const uploadAbortRef = useRef<(() => void) | null>(null);
+  const activeUploadNameRef = useRef("");
 
   useEffect(() => {
     setKb(getById(params.id));
   }, [getById, params.id]);
+
+  useEffect(() => {
+    if (!uploading) return;
+    setElapsedSec(0);
+    const started = Date.now();
+    const tick = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [uploading]);
+
+  const loadGraph = useCallback(async () => {
+    setGraphLoading(true);
+    setGraphError("");
+    try {
+      const data = await fetchGraph();
+      setGraph(data);
+    } catch (err) {
+      setGraphError(err instanceof Error ? err.message : "Failed to load graph");
+      setGraph(null);
+    } finally {
+      setGraphLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === "graph") {
+      void loadGraph();
+    }
+  }, [tab, loadGraph]);
 
   const tabs = useMemo(
     () =>
@@ -62,44 +130,172 @@ export default function KnowledgeWorkspacePage() {
     );
   }
 
-  const onUpload = (files: FileList | null) => {
-    if (!files?.length) return;
-    Array.from(files).forEach((file) => {
-      const sizeLabel =
-        file.size > 1024 * 1024
-          ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-          : `${Math.max(1, Math.round(file.size / 1024))} KB`;
-      const updated = addDocument(kb.id, { name: file.name, sizeLabel });
-      if (updated) setKb(updated);
-    });
-    refresh();
+  const stopUpload = () => {
+    uploadAbortRef.current?.();
   };
 
-  const sendChat = () => {
-    if (!draft.trim()) return;
+  const onUpload = async (files: FileList | null) => {
+    if (!files?.length || uploading) return;
+    setUploadError("");
+    setUploading(true);
+    setProgress({ percent: 0, phase: "upload" });
+
+    try {
+      for (const file of Array.from(files)) {
+        const sizeLabel =
+          file.size > 1024 * 1024
+            ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+            : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+
+        setProgressFile(file.name);
+        activeUploadNameRef.current = file.name;
+        setProgress({ percent: 0, phase: "upload" });
+
+        const processing = addDocument(kb.id, {
+          name: file.name,
+          sizeLabel,
+          status: "processing",
+        });
+        if (processing) setKb(processing);
+
+        if (kb.tool === "falkordb") {
+          if (!file.name.toLowerCase().endsWith(".pdf")) {
+            throw new Error("FalkorDB upload currently supports PDF only.");
+          }
+          const handle = uploadPdf(file, setProgress);
+          uploadAbortRef.current = handle.abort;
+          try {
+            await handle.promise;
+          } catch (err) {
+            const aborted =
+              err instanceof DOMException && err.name === "AbortError";
+            if (aborted) {
+              const cancelled = addDocument(kb.id, {
+                name: file.name,
+                sizeLabel,
+                status: "cancelled",
+              });
+              if (cancelled) setKb(cancelled);
+              setUploadError("Upload stopped.");
+              break;
+            }
+            const failed = addDocument(kb.id, {
+              name: file.name,
+              sizeLabel,
+              status: "error",
+            });
+            if (failed) setKb(failed);
+            throw err;
+          } finally {
+            uploadAbortRef.current = null;
+          }
+          const ready = addDocument(kb.id, {
+            name: file.name,
+            sizeLabel,
+            status: "ready",
+          });
+          if (ready) setKb(ready);
+          setUploadError("");
+          void loadGraph();
+        } else {
+          setProgress({ percent: 100, phase: "done" });
+          const ready = addDocument(kb.id, {
+            name: file.name,
+            sizeLabel,
+            status: "ready",
+          });
+          if (ready) setKb(ready);
+        }
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Upload failed");
+      refresh();
+      setKb(getById(kb.id));
+    } finally {
+      uploadAbortRef.current = null;
+      activeUploadNameRef.current = "";
+      setUploading(false);
+      setTimeout(() => {
+        setProgress(null);
+        setProgressFile("");
+      }, 1200);
+    }
+  };
+
+  const onDeleteKnowledge = async () => {
+    if (deleting || !kb) return;
+    const ok = window.confirm(
+      `Delete “${kb.name}” from the library and wipe its ${TOOL_LABELS[kb.tool]} store? This cannot be undone.`,
+    );
+    if (!ok) return;
+
+    setDeleting(true);
+    setUploadError("");
+    try {
+      if (uploading) stopUpload();
+      await deleteBackendGraph(toolToApi(kb.tool), { clearFiles: true });
+      deleteKnowledge(kb.id);
+      router.push("/library");
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Failed to delete knowledge graph",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const sendChat = async () => {
+    if (!draft.trim() || chatBusy) return;
+    const question = draft.trim();
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: "user",
-      content: draft.trim(),
+      content: question,
       timestamp: new Date().toISOString(),
     };
-    const reply: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: "assistant",
-      content:
-        kb.documents.length === 0
-          ? "Upload at least one document first — then I can answer from this knowledge base."
-          : `Design preview: I would search “${kb.name}” via ${TOOL_LABELS[kb.tool]} using ${CHUNKING_LABELS[kb.chunking].toLowerCase()}, then answer from retrieved chunks. Backend wiring comes next.`,
-      timestamp: new Date().toISOString(),
-    };
-    setMessages((m) => [...m, userMsg, reply]);
+    setMessages((m) => [...m, userMsg]);
     setDraft("");
+    setChatBusy(true);
+
+    try {
+      if (kb.documents.length === 0) {
+        throw new Error("Upload at least one document first.");
+      }
+      if (kb.tool !== "falkordb") {
+        throw new Error(
+          `${TOOL_LABELS[kb.tool]} chat is not wired yet — use FalkorDB for live answers.`,
+        );
+      }
+      const answer = await chatWithGraph(question);
+      setMessages((m) => [
+        ...m,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: answer || "(empty response from graph)",
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+    } catch (err) {
+      setMessages((m) => [
+        ...m,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: err instanceof Error ? err.message : "Chat failed",
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+    } finally {
+      setChatBusy(false);
+    }
   };
 
   return (
     <div className="page-enter mx-auto flex w-full max-w-6xl flex-col gap-4 sm:gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4 px-1">
-        <div className="min-w-0 w-full">
+        <div className="min-w-0 flex-1">
           <Link
             href="/library"
             className="text-sm font-medium text-[var(--neu-accent)] hover:underline"
@@ -115,6 +311,16 @@ export default function KnowledgeWorkspacePage() {
             <Badge tone="muted">{CHUNKING_LABELS[kb.chunking]}</Badge>
           </div>
         </div>
+        <NeuButton
+          type="button"
+          variant="ghost"
+          disabled={deleting}
+          onClick={() => void onDeleteKnowledge()}
+          className="shrink-0 text-[var(--neu-danger)]"
+        >
+          <Trash2 className="h-4 w-4" />
+          {deleting ? "Deleting…" : "Delete"}
+        </NeuButton>
       </header>
 
       <div className="neu-raised p-2">
@@ -147,41 +353,112 @@ export default function KnowledgeWorkspacePage() {
           <NeuCard className="flex flex-col gap-4">
             <h2 className="font-display text-xl font-semibold">Add documents</h2>
             <p className="text-sm text-[var(--neu-muted)]">
-              New files merge into the existing graph — processing is incremental, not from scratch.
+              PDFs are sent to the API and indexed into FalkorDB (incremental merge).
             </p>
-            <label className="neu-inset flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-[22px] px-4 py-8 text-center transition-colors hover:bg-[var(--neu-accent-soft)]/30 sm:min-h-48 sm:px-6 sm:py-12">
+            <label
+              className={`neu-inset flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-[22px] px-4 py-8 text-center transition-colors sm:min-h-48 sm:px-6 sm:py-10 ${
+                uploading
+                  ? "pointer-events-none"
+                  : "hover:bg-[var(--neu-accent-soft)]/30"
+              }`}
+            >
               <div className="neu-raised-sm flex h-14 w-14 items-center justify-center rounded-full text-[var(--neu-accent)]">
                 <FileUp className="h-6 w-6" />
               </div>
-              <span className="font-medium">Drop PDFs or browse</span>
+              <span className="font-medium">
+                {uploading
+                  ? progress?.phase === "upload"
+                    ? "Uploading PDF…"
+                    : "Indexing into FalkorDB…"
+                  : "Drop PDFs or browse"}
+              </span>
               <span className="text-xs text-[var(--neu-muted)]">
-                PDF, TXT, MD — design MVP stores metadata locally
+                PDF → FastAPI → FalkorDB graph
               </span>
               <input
                 type="file"
-                accept=".pdf,.txt,.md,.docx"
+                accept=".pdf"
                 multiple
+                disabled={uploading}
                 className="sr-only"
-                onChange={(e) => onUpload(e.target.files)}
+                onChange={(e) => {
+                  void onUpload(e.target.files);
+                  e.target.value = "";
+                }}
               />
             </label>
+
+            {progress ? (
+              <div className="neu-raised-sm flex flex-col gap-3 rounded-[18px] px-4 py-4">
+                <ProgressBar
+                  percent={progress.percent}
+                  label={
+                    progress.phase === "upload"
+                      ? "Uploading"
+                      : progress.phase === "indexing"
+                        ? "Extracting & indexing graph"
+                        : "Done"
+                  }
+                  detail={
+                    progressFile
+                      ? `${progressFile} · elapsed ${formatElapsed(elapsedSec)}${
+                          progress.phase === "indexing"
+                            ? " · large books can take several minutes"
+                            : ""
+                        }`
+                      : `Elapsed ${formatElapsed(elapsedSec)}`
+                  }
+                />
+                {uploading ? (
+                  <NeuButton
+                    type="button"
+                    variant="ghost"
+                    onClick={stopUpload}
+                    className="self-start text-[var(--neu-danger)]"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    Stop upload
+                  </NeuButton>
+                ) : null}
+              </div>
+            ) : null}
+
+            {uploadError ? (
+              <p className="text-sm text-[var(--neu-danger)]">{uploadError}</p>
+            ) : null}
 
             <ul className="space-y-3">
               {kb.documents.length === 0 ? (
                 <li className="text-sm text-[var(--neu-muted)]">No documents yet.</li>
               ) : (
-                kb.documents.map((doc) => (
-                  <li
-                    key={doc.id}
-                    className="neu-raised-sm flex items-start justify-between gap-3 rounded-[16px] px-4 py-3 sm:items-center"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{doc.name}</p>
-                      <p className="text-xs text-[var(--neu-muted)]">{doc.sizeLabel}</p>
-                    </div>
-                    <Badge tone="muted">{doc.status}</Badge>
-                  </li>
-                ))
+                kb.documents.map((doc) => {
+                  const isActive =
+                    uploading &&
+                    progressFile === doc.name &&
+                    doc.status === "processing";
+                  return (
+                    <li
+                      key={doc.id}
+                      className="neu-raised-sm flex flex-col gap-2 rounded-[16px] px-4 py-3"
+                    >
+                      <div className="flex items-start justify-between gap-3 sm:items-center">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{doc.name}</p>
+                          <p className="text-xs text-[var(--neu-muted)]">
+                            {doc.sizeLabel}
+                            {isActive ? ` · ${formatElapsed(elapsedSec)}` : ""}
+                          </p>
+                        </div>
+                        <Badge tone={isActive ? "accent" : "muted"}>
+                          {isActive ? `${progress?.percent ?? 0}%` : doc.status}
+                        </Badge>
+                      </div>
+                      {isActive && progress ? (
+                        <ProgressBar percent={progress.percent} label="Progress" />
+                      ) : null}
+                    </li>
+                  );
+                })
               )}
             </ul>
           </NeuCard>
@@ -196,7 +473,7 @@ export default function KnowledgeWorkspacePage() {
             </p>
             {kb.maybeSame.length === 0 ? (
               <div className="neu-inset-sm rounded-[16px] px-4 py-6 text-sm text-[var(--neu-muted)]">
-                No candidates yet. Upload similar files to see the design preview.
+                No candidates yet.
               </div>
             ) : (
               <ul className="space-y-3">
@@ -225,18 +502,35 @@ export default function KnowledgeWorkspacePage() {
             <div>
               <h2 className="font-display text-xl font-semibold">Knowledge graph</h2>
               <p className="mt-1 text-sm text-[var(--neu-muted)]">
-                {kb.tool === "falkordb"
-                  ? "FalkorDB: library / graph view will embed here after backend connect."
-                  : kb.tool === "neo4j"
-                    ? "Neo4j: Bloom / browser embed or custom graph canvas (next)."
-                    : "Vector DB: chunk / cluster map preview (next)."}
+                {graphLoading
+                  ? "Loading from FalkorDB…"
+                  : graph
+                    ? `${graph.node_count} nodes · ${graph.edge_count} edges in “${graph.graph}”`
+                    : "Live view from FalkorDB"}
               </p>
             </div>
-            <Badge>{TOOL_LABELS[kb.tool]}</Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge>{TOOL_LABELS[kb.tool]}</Badge>
+              <NeuButton variant="ghost" type="button" onClick={() => void loadGraph()}>
+                Refresh
+              </NeuButton>
+              {graph?.ui ? (
+                <a href={graph.ui} target="_blank" rel="noreferrer">
+                  <NeuButton variant="raised" type="button" className="gap-1.5 text-sm">
+                    Open Falkor UI
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </NeuButton>
+                </a>
+              ) : null}
+            </div>
           </div>
 
+          {graphError ? (
+            <p className="mb-3 text-sm text-[var(--neu-danger)]">{graphError}</p>
+          ) : null}
+
           <div className="neu-inset relative min-h-[240px] overflow-hidden rounded-[22px] p-3 sm:min-h-[320px] sm:p-6">
-            <GraphMock tool={kb.tool} docCount={kb.documents.length} />
+            <GraphCanvas snapshot={graph} loading={graphLoading} />
           </div>
         </NeuCard>
       ) : null}
@@ -245,7 +539,7 @@ export default function KnowledgeWorkspacePage() {
         <NeuCard className="flex min-h-[360px] flex-col sm:min-h-[420px]">
           <h2 className="font-display text-xl font-semibold">Ask this knowledge</h2>
           <p className="mt-1 text-sm text-[var(--neu-muted)]">
-            Chat unlocks after documents are uploaded and indexed.
+            Answers come from FalkorDB GraphRAG (Gemini) after documents are indexed.
           </p>
 
           <div className="neu-inset mt-4 flex max-h-[45dvh] min-h-[200px] flex-1 flex-col gap-3 overflow-y-auto rounded-[22px] p-3 sm:max-h-none sm:p-4">
@@ -258,9 +552,7 @@ export default function KnowledgeWorkspacePage() {
                 <div
                   key={msg.id}
                   className={`max-w-[92%] break-words rounded-[18px] px-3 py-2.5 text-sm sm:max-w-[85%] sm:px-4 sm:py-3 ${
-                    msg.role === "user"
-                      ? "ml-auto neu-accent"
-                      : "neu-raised-sm"
+                    msg.role === "user" ? "ml-auto neu-accent" : "neu-raised-sm"
                   }`}
                 >
                   {msg.content}
@@ -276,18 +568,20 @@ export default function KnowledgeWorkspacePage() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  sendChat();
+                  void sendChat();
                 }
               }}
               placeholder="Ask this knowledge base…"
+              disabled={chatBusy}
               className="neu-inset neu-pill min-h-11 min-w-0 flex-1 border-0 bg-transparent px-4 py-3 text-base outline-none placeholder:text-[var(--neu-muted)]/70 sm:px-5"
             />
             <NeuButton
               variant="accent"
               type="button"
-              onClick={sendChat}
+              onClick={() => void sendChat()}
+              disabled={chatBusy}
               aria-label="Send"
-              className="shrink-0 !rounded-full !px-0 w-11"
+              className="w-11 shrink-0 !rounded-full !px-0"
             >
               <Send className="h-4 w-4" />
             </NeuButton>
@@ -298,75 +592,98 @@ export default function KnowledgeWorkspacePage() {
   );
 }
 
-function GraphMock({
-  tool,
-  docCount,
+function GraphCanvas({
+  snapshot,
+  loading,
 }: {
-  tool: KnowledgeBase["tool"];
-  docCount: number;
+  snapshot: GraphSnapshot | null;
+  loading: boolean;
 }) {
-  const nodes =
-    docCount === 0
-      ? ["Empty"]
-      : ["Entity A", "Entity B", "Concept", "Doc", "Relation"].slice(
-          0,
-          Math.min(5, 2 + docCount),
-        );
+  if (loading) {
+    return (
+      <p className="flex min-h-[220px] items-center justify-center text-sm text-[var(--neu-muted)]">
+        Loading graph…
+      </p>
+    );
+  }
+
+  const nodes = snapshot?.nodes ?? [];
+  const edges = snapshot?.edges ?? [];
+
+  if (!snapshot || snapshot.node_count === 0 || nodes.length === 0) {
+    return (
+      <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 px-4 text-center">
+        <p className="text-sm font-medium text-[var(--neu-text)]">Graph is empty in FalkorDB</p>
+        <p className="max-w-md text-xs text-[var(--neu-muted)] sm:text-sm">
+          Upload a PDF on the Documents tab. Indexing needs a working Gemini API key.
+          You can also open the FalkorDB UI to inspect the graph.
+        </p>
+      </div>
+    );
+  }
+
+  const width = 520;
+  const height = 300;
+  const cx = width / 2;
+  const cy = height / 2;
+  const radius = Math.min(width, height) * 0.34;
+  const positions = new Map<string, { x: number; y: number }>();
+  nodes.forEach((n, i) => {
+    const angle = (i / Math.max(nodes.length, 1)) * Math.PI * 2 - Math.PI / 2;
+    positions.set(n.id, {
+      x: cx + Math.cos(angle) * (i === 0 ? 0 : radius),
+      y: cy + Math.sin(angle) * (i === 0 ? 0 : radius),
+    });
+  });
 
   return (
-    <div className="relative flex h-full min-h-[220px] items-center justify-center sm:min-h-[280px]">
-      <div className="anim-pulse-soft absolute h-28 w-28 rounded-full bg-[var(--neu-accent)]/10 sm:h-40 sm:w-40" />
-      <svg viewBox="0 0 360 240" className="relative h-auto w-full max-w-lg">
-        <defs>
-          <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#5b86c4" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="#5b86c4" stopOpacity="0.1" />
-          </linearGradient>
-        </defs>
-        {nodes.length > 1
-          ? nodes.slice(1).map((_, i) => (
-              <line
-                key={`e-${i}`}
-                x1="180"
-                y1="120"
-                x2={80 + i * 50}
-                y2={60 + (i % 2) * 120}
-                stroke="url(#edge)"
-                strokeWidth="2"
-              />
-            ))
-          : null}
-        {nodes.map((label, i) => {
-          const cx = i === 0 ? 180 : 80 + (i - 1) * 50;
-          const cy = i === 0 ? 120 : 60 + ((i - 1) % 2) * 120;
+    <div className="relative">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full">
+        {edges.map((e, i) => {
+          const a = positions.get(e.source);
+          const b = positions.get(e.target);
+          if (!a || !b) return null;
           return (
-            <g key={label + i} className="anim-float" style={{ animationDelay: `${i * 0.2}s` }}>
+            <line
+              key={`${e.source}-${e.target}-${i}`}
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              stroke="#5b91c9"
+              strokeOpacity="0.35"
+              strokeWidth="2"
+            />
+          );
+        })}
+        {nodes.map((n) => {
+          const p = positions.get(n.id)!;
+          const title = n.name || n.label;
+          return (
+            <g key={n.id}>
               <circle
-                cx={cx}
-                cy={cy}
-                r={i === 0 ? 28 : 20}
-                fill="#eef0f4"
-                stroke="#5b86c4"
+                cx={p.x}
+                cy={p.y}
+                r={22}
+                fill="#e8ecf1"
+                stroke="#5b91c9"
                 strokeWidth="2"
-                style={{ filter: "drop-shadow(4px 4px 8px #d1d9e6)" }}
               />
               <text
-                x={cx}
-                y={cy + 4}
+                x={p.x}
+                y={p.y + 4}
                 textAnchor="middle"
-                fontSize="10"
-                fill="#3a4250"
+                fontSize="9"
+                fill="#3d4654"
               >
-                {label}
+                {title.length > 14 ? `${title.slice(0, 12)}…` : title}
               </text>
             </g>
           );
         })}
       </svg>
-      <p className="absolute bottom-1 left-1/2 w-[90%] -translate-x-1/2 text-center text-[11px] text-[var(--neu-muted)] sm:bottom-2 sm:text-xs">
-        {tool === "falkordb"
-          ? "Placeholder for FalkorDB library panel"
-          : "Placeholder graph canvas"}
+      <p className="mt-1 text-center text-[11px] text-[var(--neu-muted)]">
+        Showing {nodes.length} of {snapshot.node_count} nodes
       </p>
     </div>
   );

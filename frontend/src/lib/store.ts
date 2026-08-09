@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   ChunkingStrategy,
+  DocumentItem,
   KnowledgeBase,
   KnowledgeType,
   RagTool,
@@ -66,19 +67,43 @@ export function useKnowledgeStore() {
     return readStore().find((k) => k.id === id);
   }, []);
 
+  const deleteKnowledge = useCallback(
+    (id: string) => {
+      const next = readStore().filter((kb) => kb.id !== id);
+      persist(next);
+    },
+    [persist],
+  );
+
+  const clearLibrary = useCallback(() => {
+    persist([]);
+  }, [persist]);
+
   const addDocument = useCallback(
-    (id: string, file: { name: string; sizeLabel: string }) => {
+    (
+      id: string,
+      file: {
+        name: string;
+        sizeLabel: string;
+        status?: DocumentItem["status"];
+      },
+    ) => {
       const current = readStore();
       const next = current.map((kb) => {
         if (kb.id !== id) return kb;
-        const doc = {
-          id: crypto.randomUUID(),
-          name: file.name,
-          sizeLabel: file.sizeLabel,
-          status: "ready" as const,
-          addedAt: new Date().toISOString(),
-        };
+        const status = file.status ?? "ready";
+        const existing = kb.documents.find((d) => d.name === file.name);
+        const doc = existing
+          ? { ...existing, sizeLabel: file.sizeLabel, status }
+          : {
+              id: crypto.randomUUID(),
+              name: file.name,
+              sizeLabel: file.sizeLabel,
+              status,
+              addedAt: new Date().toISOString(),
+            };
         const maybeSame =
+          !existing &&
           kb.documents.length > 0 &&
           kb.documents.some((d) =>
             normalizeName(d.name).includes(
@@ -95,11 +120,10 @@ export function useKnowledgeStore() {
                 ...kb.maybeSame,
               ]
             : kb.maybeSame;
-        return {
-          ...kb,
-          documents: [doc, ...kb.documents],
-          maybeSame,
-        };
+        const documents = existing
+          ? kb.documents.map((d) => (d.name === file.name ? doc : d))
+          : [doc, ...kb.documents];
+        return { ...kb, documents, maybeSame };
       });
       persist(next);
       return next.find((k) => k.id === id);
@@ -107,7 +131,16 @@ export function useKnowledgeStore() {
     [persist],
   );
 
-  return { items, ready, createKnowledge, getById, addDocument, refresh: () => setItems(readStore()) };
+  return {
+    items,
+    ready,
+    createKnowledge,
+    getById,
+    addDocument,
+    deleteKnowledge,
+    clearLibrary,
+    refresh: () => setItems(readStore()),
+  };
 }
 
 function normalizeName(name: string) {

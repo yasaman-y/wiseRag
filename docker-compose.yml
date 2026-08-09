@@ -1,0 +1,92 @@
+services:
+  falkordb:
+    image: falkordb/falkordb:latest
+    container_name: mindro-falkordb
+    ports:
+      - "${FALKORDB_PUBLISH_PORT:-6379}:6379"
+      - "${FALKORDB_UI_PORT:-3001}:3000"
+    volumes:
+      - falkordb_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  # Selectable GraphRAG backend (UI: neo4j | falkordb | vector)
+  neo4j:
+    image: neo4j:5
+    container_name: mindro-neo4j
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-wise-neo4j-password}
+      NEO4J_PLUGINS: '["apoc"]'
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+  # Vector DB backend (UI: vector)
+  chroma:
+    image: chromadb/chroma:1.5.3
+    container_name: mindro-chroma
+    ports:
+      - "${CHROMA_PUBLISH_PORT:-8000}:8000"
+    volumes:
+      - chroma_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v2/heartbeat"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mindro-app
+    ports:
+      - "${APP_PORT:-5000}:5000"
+    env_file:
+      - .env
+    environment:
+      FALKORDB_HOST: falkordb
+      FALKORDB_PORT: 6379
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: ${NEO4J_USER:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-wise-neo4j-password}
+      CHROMA_HOST: chroma
+      CHROMA_PORT: 8000
+      DATA_DIR: /app/app/data/
+      UPLOAD_FOLDER: /app/app/data/upload
+      API_HOST: 0.0.0.0
+      API_PORT: 5000
+
+    volumes:
+      # Persist uploaded / generated data on the host
+      - ./app/data:/app/app/data
+      - ./logs:/app/logs
+    depends_on:
+      falkordb:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+      chroma:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  falkordb_data:
+  neo4j_data:
+  chroma_data:
