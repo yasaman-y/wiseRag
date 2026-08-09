@@ -1,0 +1,30 @@
+# Web
+Flask==2.3.1
+Werkzeug==2.3.2
+gunicorn==23.0.0
+PyJWT==2.3.0
+requests>=2.32.0
+beautifulsoup4>=4.12.0
+python-dotenv>=1.0.0
+
+# Knowledge graph / LLM
+graphrag_sdk==0.6.2
+FalkorDB==1.0.10
+redis==5.2.1
+openai==1.65.4
+ollama>=0.4.0
+
+# NLP
+spacy>=3.7.0,<4.0.0
+
+# PDF / document processing
+unstructured==0.16.23
+pdfminer.six==20231228
+pi-heif==0.21.0
+pdf2image==1.17.0
+pytesseract==0.3.13
+unstructured_pytesseract>=0.3.13
+pdfplumber==0.11.5
+
+# Tests
+pytest>=8.0.0

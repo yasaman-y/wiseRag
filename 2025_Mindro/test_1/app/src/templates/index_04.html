@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <!-- ... existing head content ... -->
+    <style>
+        /* Compact upload section */
+        #uploadForm {
+            margin: 15px 0;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        #uploadForm input[type="file"] {
+            padding: 6px;
+            font-size: 0.9em;
+            max-width: 250px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+
+        #uploadForm button {
+            padding: 6px 15px;
+            font-size: 0.9em;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        #uploadForm button:hover {
+            background: #0056b3;
+        }
+
+        /* ... rest of existing styles ... */
+    </style>
+</head>
+<body>
+    <h2>Upload PDF to Generate Knowledge Graph</h2> <!-- Changed from h1 to h2 -->
+    
+    <!-- Compact form -->
+    <form id="uploadForm">
+        <input type="file" name="file" accept=".pdf" required>
+        <button type="submit">Process PDF</button>
+    </form>
+
+    <!-- ... rest of existing body content ... -->
+</body>
+</html>

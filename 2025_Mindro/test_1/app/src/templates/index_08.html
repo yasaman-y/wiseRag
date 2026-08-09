@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knowledge Graph Interface</title>
+    <script src="https://cdn.jsdelivr.net/npm/vis-network/standalone/umd/vis-network.min.js"></script>
+    <style>
+        /* Upload Section */
+        #uploadForm {
+            margin: 15px 0;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            padding: 10px;
+            background: #f5f5f5;
+            border-radius: 8px;
+        }
+        
+        #uploadForm input[type="file"] {
+            padding: 8px;
+            font-size: 0.9em;
+            max-width: 250px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            background: white;
+        }
+
+        #uploadForm button {
+            padding: 8px 20px;
+            font-size: 0.9em;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        #uploadForm button:hover {
+            background: #0056b3;
+        }
+
+        /* Schema Viewer */
+        #schema-frame {
+            width: 100%;
+            height: 500px;
+            border: 1px solid #ccc;
+            margin-top: 20px;
+            border-radius: 8px;
+        }
+
+        /* Ask Section */
+        #ask-section {
+            margin-top: 30px;
+            padding: 20px;
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        #ask-messages {
+            height: 250px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin-bottom: 15px;
+            background: #f9f9f9;
+            border-radius: 6px;
+        }
+
+        .ask-message {
+            margin-bottom: 12px;
+            padding: 10px;
+            border-radius: 6px;
+            background: #e8f5e9;
+            border: 1px solid #c8e6c9;
+        }
+
+        #ask-input {
+            width: calc(100% - 100px);
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            margin-right: 10px;
+        }
+
+        #ask-btn {
+            width: 90px;
+            padding: 10px;
+            background: #28a745;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        #ask-btn:hover {
+            background: #218838;
+        }
+
+        /* Chat Section */
+        #chat-section {
+            margin-top: 30px;
+            padding: 20px;
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        #chat-messages {
+            height: 300px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin-bottom: 15px;
+            background: #f9f9f9;
+            border-radius: 6px;
+        }
+
+        .message {
+            margin-bottom: 12px;
+            padding: 10px;
+            border-radius: 6px;
+        }
+
+        .user-message {
+            background: #e3f2fd;
+            border: 1px solid #bbdefb;
+        }
+
+        .bot-message {
+            background: #fff3e0;
+            border: 1px solid #ffe0b2;
+        }
+
+        #chat-input {
+            width: calc(100% - 100px);
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            margin-right: 10px;
+        }
+
+        #send-btn {
+            width: 90px;
+            padding: 10px;
+            background: #ff9800;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        #send-btn:hover {
+            background: #f57c00;
+        }
+
+        .error {
+            background: #ffebee;
+            border-color: #ffcdd2;
+            color: #c62828;
+        }
+    </style>
+</head>
+<body>
+    <h1>Knowledge Graph Interface</h1>
+    
+    <!-- Upload Section -->
+    <form id="uploadForm">
+        <input type="file" name="file" accept=".pdf" required>
+        <button type="submit">Process PDF</button>
+    </form>
+
+    <!-- Schema Viewer -->
+    <h2>Knowledge Schema</h2>
+    <iframe id="schema-frame" src="http://localhost:3000/login" title="Schema Viewer"></iframe>
+
+    <!-- Ask Section -->
+    <div id="ask-section">
+        <h2>Direct Questions</h2>
+        <div id="ask-messages"></div>
+        <div>
+            <input type="text" id="ask-input" placeholder="Enter your question...">
+            <button id="ask-btn" onclick="sendQuestion()">Ask</button>
+        </div>
+    </div>
+
+    <!-- Chat Section -->
+    <div id="chat-section">
+        <h2>Conversational Chat</h2>
+        <div id="chat-messages"></div>
+        <div>
+            <input type="text" id="chat-input" placeholder="Type your message...">
+            <button id="send-btn" onclick="sendMessage()">Send</button>
+        </div>
+    </div>
+
+    <script>
+        // Upload Handling
+        document.getElementById('uploadForm').addEventListener('submit', function(event) {
+            event.preventDefault();
+            const formData = new FormData();
+            formData.append('file', event.target.file.files[0]);
+
+            fetch('/upload', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    showError(data.error);
+                } else {
+                    showSuccess(data.message);
+                    fetchGraph();
+                }
+            })
+            .catch(error => showError('Upload failed: ' + error.message));
+        });
+
+        // Ask Section Handling
+        function sendQuestion() {
+            const input = document.getElementById('ask-input');
+            const question = input.value.trim();
+            if (!question) return;
+
+            const askMessages = document.getElementById('ask-messages');
+            
+            // Add question
+            askMessages.innerHTML += `
+                <div class="ask-message">
+                    <strong>Question:</strong> ${question}
+                </div>
+            `;
+
+            fetch('/ask', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question })
+            })
+            .then(response => response.json())
+            .then(data => {
+                askMessages.innerHTML += `
+                    <div class="ask-message">
+                        <strong>Answer:</strong> ${data.response}
+                    </div>
+                `;
+                askMessages.scrollTop = askMessages.scrollHeight;
+            })
+            .catch(error => {
+                askMessages.innerHTML += `
+                    <div class="ask-message error">
+                        <strong>Error:</strong> ${error.message}
+                    </div>
+                `;
+            });
+
+            input.value = '';
+        }
+
+        // Chat Section Handling
+        let chatSessionId = null;
+
+        function sendMessage() {
+            const input = document.getElementById('chat-input');
+            const message = input.value.trim();
+            if (!message) return;
+
+            const chatMessages = document.getElementById('chat-messages');
+            
+            // Add user message
+            chatMessages.innerHTML += `
+                <div class="message user-message">
+                    <strong>You:</strong> ${message}
+                </div>
+            `;
+
+            fetch('/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    message,
+                    session_id: chatSessionId 
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                chatSessionId = data.session_id;
+                chatMessages.innerHTML += `
+                    <div class="message bot-message">
+                        <strong>Bot:</strong> ${data.response}
+                    </div>
+                `;
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            })
+            .catch(error => {
+                chatMessages.innerHTML += `
+                    <div class="message bot-message error">
+                        <strong>Error:</strong> ${error.message}
+                    </div>
+                `;
+            });
+
+            input.value = '';
+        }
+
+        // Helper Functions
+        function showError(message) {
+            alert('Error: ' + message);
+        }
+
+        function showSuccess(message) {
+            alert('Success: ' + message);
+        }
+
+        // Event Listeners
+        document.getElementById('ask-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') sendQuestion();
+        });
+
+        document.getElementById('chat-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        // Initialization
+        function fetchGraph() {
+            // Graph initialization if needed
+        }
+        fetchGraph();
+    </script>
+</body>
+</html>

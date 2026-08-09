@@ -1,0 +1,128 @@
+{
+  "entities": [
+    {
+      "label": "Person",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Entity",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "LanguageConcept",
+      "attributes": [
+        {
+          "name": "concept_name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "LanguageModel",
+      "attributes": [
+        {
+          "name": "model_name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    }
+  ],
+  "relations": [
+    {
+      "label": "HAS_SKILL_IN",
+      "source": {
+        "label": "Person"
+      },
+      "target": {
+        "label": "Entity"
+      },
+      "attributes": [
+        {
+          "name": "domain",
+          "type": "string",
+          "unique": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "label": "INTEGRATES_WITH",
+      "source": {
+        "label": "LanguageModel"
+      },
+      "target": {
+        "label": "Entity"
+      },
+      "attributes": [
+        {
+          "name": "integration_tool",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "label": "SUPPORTS",
+      "source": {
+        "label": "LanguageModel"
+      },
+      "target": {
+        "label": "LanguageConcept"
+      },
+      "attributes": []
+    },
+    {
+      "label": "USES",
+      "source": {
+        "label": "Person"
+      },
+      "target": {
+        "label": "LanguageModel"
+      },
+      "attributes": []
+    },
+    {
+      "label": "PRODUCES",
+      "source": {
+        "label": "LanguageModel"
+      },
+      "target": {
+        "label": "LanguageConcept"
+      },
+      "attributes": []
+    },
+    {
+      "label": "COMPREHENDS",
+      "source": {
+        "label": "Person"
+      },
+      "target": {
+        "label": "LanguageConcept"
+      },
+      "attributes": []
+    }
+  ]
+}

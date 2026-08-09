@@ -1,0 +1,16 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.idea/
+.vscode/
+*.log
+logs/*
+!logs/.gitkeep
+app/src/__pycache__/
+app/data/upload/*
+!app/data/upload/.gitkeep

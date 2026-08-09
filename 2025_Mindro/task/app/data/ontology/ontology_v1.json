@@ -1,0 +1,653 @@
+{
+  "entities": [
+    {
+      "label": "Person",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "unique": false,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Organization",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "System",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Model",
+      "attributes": [
+        {
+          "name": "type",
+          "type": "string",
+          "unique": true,
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        },
+        {
+          "name": "release_year",
+          "type": "number",
+          "unique": false,
+          "required": true
+        },
+        {
+          "name": "opensource",
+          "type": "boolean",
+          "unique": false,
+          "required": true
+        },
+        {
+          "name": "parameter_count",
+          "type": "string",
+          "unique": false,
+          "required": false
+        },
+        {
+          "name": "architecture",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Institution",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        },
+        {
+          "name": "location",
+          "type": "string",
+          "unique": false,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Publication",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "OCRSystem",
+      "attributes": [
+        {
+          "name": "language",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "DeepLearningModel",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Student",
+      "attributes": [
+        {
+          "name": "grade",
+          "type": "string",
+          "unique": false,
+          "required": false
+        },
+        {
+          "name": "location",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Context",
+      "attributes": [
+        {
+          "name": "description",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Assignment",
+      "attributes": [
+        {
+          "name": "purpose",
+          "type": "string",
+          "unique": false,
+          "required": false
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "SoftwareEngineer",
+      "attributes": [
+        {
+          "name": "role",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Skillset",
+      "attributes": [
+        {
+          "name": "type",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Tool",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Framework",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        },
+        {
+          "name": "developer",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Library",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Database",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Paper",
+      "attributes": [
+        {
+          "name": "title",
+          "type": "string",
+          "unique": true,
+          "required": true
+        },
+        {
+          "name": "authors",
+          "type": "string",
+          "unique": false,
+          "required": true
+        },
+        {
+          "name": "affiliations",
+          "type": "string",
+          "unique": false,
+          "required": true
+        },
+        {
+          "name": "abstract",
+          "type": "string",
+          "unique": false,
+          "required": true
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "unique": false,
+          "required": false
+        },
+        {
+          "name": "update_date",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Language",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Project",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        },
+        {
+          "name": "focus",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Ocrsystem",
+      "attributes": [
+        {
+          "name": "language",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Deeplearningmodel",
+      "attributes": [
+        {
+          "name": "name",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Softwareengineer",
+      "attributes": [
+        {
+          "name": "role",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    },
+    {
+      "label": "Knowledgegraphgenerator",
+      "attributes": [
+        {
+          "name": "function",
+          "type": "string",
+          "unique": true,
+          "required": true
+        }
+      ],
+      "description": ""
+    }
+  ],
+  "relations": [
+    {
+      "label": "AUTHORED",
+      "source": {
+        "label": "Person"
+      },
+      "target": {
+        "label": "Publication"
+      },
+      "attributes": [
+        {
+          "name": "role",
+          "type": "string",
+          "unique": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "label": "AFFILIATED_WITH",
+      "source": {
+        "label": "Person"
+      },
+      "target": {
+        "label": "Institution"
+      },
+      "attributes": []
+    },
+    {
+      "label": "DEVELOPED",
+      "source": {
+        "label": "DeepLearningModel"
+      },
+      "target": {
+        "label": "OCRSystem"
+      },
+      "attributes": [
+        {
+          "name": "feature",
+          "type": "string",
+          "unique": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "label": "WORKS_AT",
+      "source": {
+        "label": "Person"
+      },
+      "target": {
+        "label": "Organization"
+      },
+      "attributes": [
+        {
+          "name": "role",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "label": "BELONGS_TO",
+      "source": {
+        "label": "System"
+      },
+      "target": {
+        "label": "Organization"
+      },
+      "attributes": [
+        {
+          "name": "purpose",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "label": "USES",
+      "source": {
+        "label": "System"
+      },
+      "target": {
+        "label": "Model"
+      },
+      "attributes": [
+        {
+          "name": "setting",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "label": "INTERACTS_WITH",
+      "source": {
+        "label": "System"
+      },
+      "target": {
+        "label": "Student"
+      },
+      "attributes": [
+        {
+          "name": "interaction_type",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "label": "FOCUSES_ON",
+      "source": {
+        "label": "System"
+      },
+      "target": {
+        "label": "Context"
+      },
+      "attributes": [
+        {
+          "name": "focus_type",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "label": "ASSIGNED_TO",
+      "source": {
+        "label": "Assignment"
+      },
+      "target": {
+        "label": "SoftwareEngineer"
+      },
+      "attributes": []
+    },
+    {
+      "label": "REQUIRES",
+      "source": {
+        "label": "Assignment"
+      },
+      "target": {
+        "label": "Skillset"
+      },
+      "attributes": []
+    },
+    {
+      "label": "EXTENDS",
+      "source": {
+        "label": "KnowledgeGraphGenerator"
+      },
+      "target": {
+        "label": "Framework"
+      },
+      "attributes": []
+    },
+    {
+      "label": "INTEGRATES_WITH",
+      "source": {
+        "label": "KnowledgeGraphGenerator"
+      },
+      "target": {
+        "label": "Library"
+      },
+      "attributes": []
+    },
+    {
+      "label": "STORES",
+      "source": {
+        "label": "KnowledgeGraphGenerator"
+      },
+      "target": {
+        "label": "Database"
+      },
+      "attributes": []
+    },
+    {
+      "label": "WRITTEN_BY",
+      "source": {
+        "label": "Paper"
+      },
+      "target": {
+        "label": "Person"
+      },
+      "attributes": [
+        {
+          "name": "position",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "label": "DEVELOPED_BY",
+      "source": {
+        "label": "Framework"
+      },
+      "target": {
+        "label": "Institution"
+      },
+      "attributes": []
+    },
+    {
+      "label": "CONTRIBUTED_TO",
+      "source": {
+        "label": "Person"
+      },
+      "target": {
+        "label": "Model"
+      },
+      "attributes": [
+        {
+          "name": "contribution_type",
+          "type": "string",
+          "unique": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "label": "MODELED_WITH",
+      "source": {
+        "label": "Model"
+      },
+      "target": {
+        "label": "Language"
+      },
+      "attributes": []
+    },
+    {
+      "label": "PART_OF",
+      "source": {
+        "label": "Person"
+      },
+      "target": {
+        "label": "Organization"
+      },
+      "attributes": []
+    },
+    {
+      "label": "RELATES_TO",
+      "source": {
+        "label": "Paper"
+      },
+      "target": {
+        "label": "Project"
+      },
+      "attributes": []
+    },
+    {
+      "label": "ADDRESSES",
+      "source": {
+        "label": "Paper"
+      },
+      "target": {
+        "label": "Model"
+      },
+      "attributes": []
+    }
+  ]
+}

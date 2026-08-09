@@ -1,0 +1,115 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type {
+  ChunkingStrategy,
+  KnowledgeBase,
+  KnowledgeType,
+  RagTool,
+} from "./types";
+
+const STORAGE_KEY = "wise-knowledge-bases";
+
+function readStore(): KnowledgeBase[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as KnowledgeBase[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStore(items: KnowledgeBase[]) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+}
+
+export function useKnowledgeStore() {
+  const [items, setItems] = useState<KnowledgeBase[]>([]);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    setItems(readStore());
+    setReady(true);
+  }, []);
+
+  const persist = useCallback((next: KnowledgeBase[]) => {
+    setItems(next);
+    writeStore(next);
+  }, []);
+
+  const createKnowledge = useCallback(
+    (input: {
+      name: string;
+      type: KnowledgeType;
+      tool: RagTool;
+      chunking: ChunkingStrategy;
+    }) => {
+      const kb: KnowledgeBase = {
+        id: crypto.randomUUID(),
+        name: input.name.trim(),
+        type: input.type,
+        tool: input.tool,
+        chunking: input.chunking,
+        createdAt: new Date().toISOString(),
+        documents: [],
+        maybeSame: [],
+      };
+      const next = [kb, ...readStore()];
+      persist(next);
+      return kb;
+    },
+    [persist],
+  );
+
+  const getById = useCallback((id: string) => {
+    return readStore().find((k) => k.id === id);
+  }, []);
+
+  const addDocument = useCallback(
+    (id: string, file: { name: string; sizeLabel: string }) => {
+      const current = readStore();
+      const next = current.map((kb) => {
+        if (kb.id !== id) return kb;
+        const doc = {
+          id: crypto.randomUUID(),
+          name: file.name,
+          sizeLabel: file.sizeLabel,
+          status: "ready" as const,
+          addedAt: new Date().toISOString(),
+        };
+        const maybeSame =
+          kb.documents.length > 0 &&
+          kb.documents.some((d) =>
+            normalizeName(d.name).includes(
+              normalizeName(file.name).slice(0, 8),
+            ),
+          )
+            ? [
+                {
+                  id: crypto.randomUUID(),
+                  left: kb.documents[0].name,
+                  right: file.name,
+                  confidence: 0.72,
+                },
+                ...kb.maybeSame,
+              ]
+            : kb.maybeSame;
+        return {
+          ...kb,
+          documents: [doc, ...kb.documents],
+          maybeSame,
+        };
+      });
+      persist(next);
+      return next.find((k) => k.id === id);
+    },
+    [persist],
+  );
+
+  return { items, ready, createKnowledge, getById, addDocument, refresh: () => setItems(readStore()) };
+}
+
+function normalizeName(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
