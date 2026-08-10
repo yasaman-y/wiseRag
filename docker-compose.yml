@@ -15,9 +15,9 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  # Selectable GraphRAG backend (UI: neo4j | falkordb | vector)
+  # Graphiti Neo4j backend (5.26+ recommended)
   neo4j:
-    image: neo4j:5
+    image: neo4j:5.26
     container_name: mindro-neo4j
     ports:
       - "${NEO4J_HTTP_PORT:-7474}:7474"
@@ -25,6 +25,8 @@ services:
     environment:
       NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-wise-neo4j-password}
       NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1G
     volumes:
       - neo4j_data:/data
     healthcheck:
@@ -51,16 +53,58 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # Local LLM + embeddings for Graphiti / GraphRAG
+  ollama:
+    image: ollama/ollama:latest
+    container_name: mindro-ollama
+    ports:
+      - "${OLLAMA_PUBLISH_PORT:-11434}:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  # One-shot: download Graphiti LLM + embed models into the ollama volume
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: mindro-ollama-init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+    volumes:
+      - ./scripts/ollama-pull-graphiti-models.sh:/pull.sh:ro
+    entrypoint: ["/bin/sh", "/pull.sh"]
+    restart: "no"
+
+  # FastAPI + Graphiti (FalkorDB / Neo4j drivers baked into the image)
   app:
     build:
       context: .
       dockerfile: Dockerfile
+    image: mindro-app:graphiti
     container_name: mindro-app
     ports:
       - "${APP_PORT:-5000}:5000"
     env_file:
       - .env
     environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      GRAPH_ENGINE: ${GRAPH_ENGINE:-graphiti}
+      GRAPHITI_COMBINE: ${GRAPHITI_COMBINE:-0}
+      GRAPHITI_EPISODE_MAX_CHARS: ${GRAPHITI_EPISODE_MAX_CHARS:-12000}
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:1b}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+      OLLAMA_EMBED_DIM: ${OLLAMA_EMBED_DIM:-768}
       FALKORDB_HOST: falkordb
       FALKORDB_PORT: 6379
       NEO4J_URI: bolt://neo4j:7687
@@ -72,9 +116,8 @@ services:
       UPLOAD_FOLDER: /app/app/data/upload
       API_HOST: 0.0.0.0
       API_PORT: 5000
-
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
     volumes:
-      # Persist uploaded / generated data on the host
       - ./app/data:/app/app/data
       - ./logs:/app/logs
     depends_on:
@@ -84,9 +127,14 @@ services:
         condition: service_healthy
       chroma:
         condition: service_healthy
+      ollama:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:
   falkordb_data:
   neo4j_data:
   chroma_data:
+  ollama_data:

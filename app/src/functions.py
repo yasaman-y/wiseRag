@@ -71,13 +71,10 @@ def kb_data_dir(graph_name: str) -> str:
 # ======================================================
 
 def extract_text_from_pdf(file_name):
-    text_parts = []
-    with pdfplumber.open(file_name) as pdf:
-        for page in pdf.pages:
-            page_text = page.extract_text() or ""
-            if page_text:
-                text_parts.append(page_text)
-    return "\n".join(text_parts)
+    """Backward-compatible wrapper — OCR fallback for scanned PDFs."""
+    from document_extract import extract_text_from_pdf as _extract
+
+    return _extract(file_name, use_ocr=True)
 
 # ======================================================
 
@@ -185,7 +182,7 @@ def ensure_ontology(
     graph_name: str | None = None,
     extra_sources: list | None = None,
 ):
-    """Load saved ontology for a KB, or build it with Gemini from its documents."""
+    """Load saved ontology for a KB, or build it with the configured LLM from its documents."""
     list_sources = _list_text_sources(graph_name, extra_sources)
     ontology_path = _ontology_path(graph_name)
 
@@ -203,7 +200,7 @@ def ensure_ontology(
 
     print(
         f"Building ontology for graph '{graph_name or GRAPH_NAME}' "
-        f"from {len(list_sources)} source(s) via Gemini…"
+        f"from {len(list_sources)} source(s) via LLM…"
     )
     ontology = Ontology.from_sources(
         sources=list_sources,
@@ -230,21 +227,39 @@ def create_ontology_falkor(graph_name: str | None = None):
 
 # ======================================================
 
-def generate_knowledge_graph(ontology, name_of_graph=None):
+def generate_knowledge_graph(
+    ontology,
+    name_of_graph=None,
+    *,
+    provider: str | None = None,
+    model_name: str | None = None,
+):
     name = name_of_graph or GRAPH_NAME
     return KnowledgeGraph(
         name=name,
-        model_config=KnowledgeGraphModelConfig.with_model(get_generative_model()),
+        model_config=KnowledgeGraphModelConfig.with_model(
+            get_generative_model(model_name=model_name, provider=provider)
+        ),
         ontology=ontology,
         host=FALKORDB_HOST,
         port=FALKORDB_PORT,
     )
 
 
-def get_knowledge_graph(name_of_graph: str):
+def get_knowledge_graph(
+    name_of_graph: str,
+    *,
+    provider: str | None = None,
+    model_name: str | None = None,
+):
     """Open an existing FalkorDB graph with that KB's ontology (no re-indexing)."""
     ontology, _ = ensure_ontology(graph_name=name_of_graph)
-    return generate_knowledge_graph(ontology, name_of_graph)
+    return generate_knowledge_graph(
+        ontology,
+        name_of_graph,
+        provider=provider,
+        model_name=model_name,
+    )
 
 
 def index_document_into_falkor(
@@ -253,7 +268,7 @@ def index_document_into_falkor(
 ):
     """Index one or more chunk text files into a specific FalkorDB graph.
 
-    Creates / reuses that KB's ontology via Gemini, then process_sources merges
+    Creates / reuses that KB's ontology via the configured LLM, then process_sources merges
     entities into the named Falkor graph (incremental within the KB).
     """
     paths = [text_paths] if isinstance(text_paths, str) else list(text_paths)
@@ -297,8 +312,13 @@ def delete_falkor_graph(name_of_graph=None) -> list[str]:
     return cleared
 
 
-def delete_neo4j_graph() -> tuple[list[str], list[str]]:
-    """Wipe Neo4j data. Returns (cleared, warnings) — never raises if Neo4j is down."""
+def delete_neo4j_graph(
+    name_of_graph: str | None = None,
+) -> tuple[list[str], list[str]]:
+    """Wipe Neo4j data (all, or one Graphiti group_id / KB graph).
+
+    Returns (cleared, warnings) — never raises if Neo4j is down.
+    """
     from neo4j import GraphDatabase
 
     uri = os.getenv("NEO4J_URI", "bolt://localhost:7687")
@@ -308,6 +328,16 @@ def delete_neo4j_graph() -> tuple[list[str], list[str]]:
         driver = GraphDatabase.driver(uri, auth=(user, password))
         try:
             with driver.session() as session:
+                if name_of_graph:
+                    session.run(
+                        """
+                        MATCH (n)
+                        WHERE n.group_id = $gid
+                        DETACH DELETE n
+                        """,
+                        gid=name_of_graph,
+                    )
+                    return [f"neo4j:group:{name_of_graph}"], []
                 session.run("MATCH (n) DETACH DELETE n")
             return ["neo4j:all-nodes"], []
         finally:
@@ -387,8 +417,36 @@ def clear_local_doc_files(graph_name: str | None = None) -> list[str]:
     return cleared
 
 
-def fetch_neo4j_snapshot(limit_nodes: int = 60, limit_edges: int = 80):
-    """Return nodes/edges from Neo4j for the UI canvas."""
+def _json_safe_props(raw) -> dict:
+    """Normalize node/edge property maps for the UI."""
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        items = raw.items()
+    else:
+        try:
+            items = dict(raw).items()
+        except Exception:
+            return {}
+    out: dict = {}
+    for key, value in items:
+        k = str(key)
+        if value is None or isinstance(value, (str, int, float, bool)):
+            out[k] = value
+        else:
+            out[k] = str(value)[:240]
+    return out
+
+
+def fetch_neo4j_snapshot(
+    limit_nodes: int = 80,
+    limit_edges: int = 120,
+    name_of_graph: str | None = None,
+):
+    """Return nodes/edges from Neo4j for the UI canvas.
+
+    When ``name_of_graph`` is set, filter Graphiti nodes by ``group_id``.
+    """
     from neo4j import GraphDatabase
 
     uri = os.getenv("NEO4J_URI", "bolt://localhost:7687")
@@ -399,49 +457,96 @@ def fetch_neo4j_snapshot(limit_nodes: int = 60, limit_edges: int = 80):
 
     limit_nodes = max(1, int(limit_nodes))
     limit_edges = max(1, int(limit_edges))
+    gid = (name_of_graph or "").strip() or None
 
     driver = GraphDatabase.driver(uri, auth=(user, password))
     try:
         with driver.session() as session:
-            node_count = session.run("MATCH (n) RETURN count(n) AS c").single()["c"]
-            edge_count = session.run(
-                "MATCH ()-[r]->() RETURN count(r) AS c"
-            ).single()["c"]
-
-            node_rows = session.run(
-                """
-                MATCH (n)
-                RETURN elementId(n) AS id,
-                       coalesce(labels(n)[0], 'Entity') AS label,
-                       coalesce(n.name, n.title, n.id, toString(elementId(n))) AS name
-                LIMIT $limit
-                """,
-                limit=limit_nodes,
-            )
-            edge_rows = session.run(
-                """
-                MATCH (a)-[r]->(b)
-                RETURN elementId(a) AS source,
-                       type(r) AS type,
-                       elementId(b) AS target
-                LIMIT $limit
-                """,
-                limit=limit_edges,
-            )
+            if gid:
+                node_count = session.run(
+                    "MATCH (n) WHERE n.group_id = $gid RETURN count(n) AS c",
+                    gid=gid,
+                ).single()["c"]
+                edge_count = session.run(
+                    """
+                    MATCH (a)-[r]->(b)
+                    WHERE a.group_id = $gid AND b.group_id = $gid
+                    RETURN count(r) AS c
+                    """,
+                    gid=gid,
+                ).single()["c"]
+                node_rows = session.run(
+                    """
+                    MATCH (n)
+                    WHERE n.group_id = $gid
+                    RETURN elementId(n) AS id,
+                           coalesce(labels(n)[0], 'Entity') AS label,
+                           coalesce(n.name, n.title, n.id, toString(elementId(n))) AS name,
+                           properties(n) AS props
+                    LIMIT $limit
+                    """,
+                    gid=gid,
+                    limit=limit_nodes,
+                )
+                edge_rows = session.run(
+                    """
+                    MATCH (a)-[r]->(b)
+                    WHERE a.group_id = $gid AND b.group_id = $gid
+                    RETURN elementId(r) AS id,
+                           elementId(a) AS source,
+                           type(r) AS type,
+                           elementId(b) AS target,
+                           properties(r) AS props
+                    LIMIT $limit
+                    """,
+                    gid=gid,
+                    limit=limit_edges,
+                )
+            else:
+                node_count = session.run("MATCH (n) RETURN count(n) AS c").single()["c"]
+                edge_count = session.run(
+                    "MATCH ()-[r]->() RETURN count(r) AS c"
+                ).single()["c"]
+                node_rows = session.run(
+                    """
+                    MATCH (n)
+                    RETURN elementId(n) AS id,
+                           coalesce(labels(n)[0], 'Entity') AS label,
+                           coalesce(n.name, n.title, n.id, toString(elementId(n))) AS name,
+                           properties(n) AS props
+                    LIMIT $limit
+                    """,
+                    limit=limit_nodes,
+                )
+                edge_rows = session.run(
+                    """
+                    MATCH (a)-[r]->(b)
+                    RETURN elementId(r) AS id,
+                           elementId(a) AS source,
+                           type(r) AS type,
+                           elementId(b) AS target,
+                           properties(r) AS props
+                    LIMIT $limit
+                    """,
+                    limit=limit_edges,
+                )
 
             nodes = [
                 {
                     "id": str(row["id"]),
                     "label": row["label"] or "Entity",
-                    "name": str(row["name"])[:48],
+                    "name": str(row["name"])[:64],
+                    "properties": _json_safe_props(row["props"]),
                 }
                 for row in node_rows
             ]
             edges = [
                 {
+                    "id": str(row["id"]),
                     "source": str(row["source"]),
                     "type": row["type"] or "RELATED",
                     "target": str(row["target"]),
+                    "properties": _json_safe_props(row["props"]),
                 }
                 for row in edge_rows
             ]
@@ -449,7 +554,7 @@ def fetch_neo4j_snapshot(limit_nodes: int = 60, limit_edges: int = 80):
         driver.close()
 
     return {
-        "graph": "neo4j",
+        "graph": gid or "neo4j",
         "tool": "neo4j",
         "node_count": int(node_count),
         "edge_count": int(edge_count),
@@ -457,6 +562,7 @@ def fetch_neo4j_snapshot(limit_nodes: int = 60, limit_edges: int = 80):
         "edges": edges,
         "ui": browser_ui,
         "ui_label": "Open Neo4j Browser",
+        "engine": "graphiti",
     }
 
 
@@ -479,8 +585,8 @@ def fetch_vector_snapshot():
 
 def fetch_graph_snapshot(
     name_of_graph: str | None = None,
-    limit_nodes: int = 60,
-    limit_edges: int = 80,
+    limit_nodes: int = 80,
+    limit_edges: int = 120,
 ):
     """Return nodes/edges from a specific FalkorDB graph for the UI canvas."""
     graph_name = name_of_graph or GRAPH_NAME
@@ -508,33 +614,91 @@ def fetch_graph_snapshot(
     limit_nodes = max(1, int(limit_nodes))
     limit_edges = max(1, int(limit_edges))
 
-    # Prefer a display name when present
-    node_rows = graph.query(
-        f"""
-        MATCH (n)
-        RETURN id(n) AS id,
-               labels(n)[0] AS label,
-               coalesce(n.name, n.title, toString(id(n))) AS name
-        LIMIT {limit_nodes}
-        """
-    ).result_set
+    # Prefer a display name when present; include properties for the inspector
+    try:
+        node_rows = graph.query(
+            f"""
+            MATCH (n)
+            RETURN id(n) AS id,
+                   labels(n)[0] AS label,
+                   coalesce(n.name, n.title, toString(id(n))) AS name,
+                   properties(n) AS props
+            LIMIT {limit_nodes}
+            """
+        ).result_set
+    except Exception:
+        node_rows = graph.query(
+            f"""
+            MATCH (n)
+            RETURN id(n) AS id,
+                   labels(n)[0] AS label,
+                   coalesce(n.name, n.title, toString(id(n))) AS name
+            LIMIT {limit_nodes}
+            """
+        ).result_set
 
-    edge_rows = graph.query(
-        f"""
-        MATCH (a)-[r]->(b)
-        RETURN id(a) AS source, type(r) AS type, id(b) AS target
-        LIMIT {limit_edges}
-        """
-    ).result_set
+    try:
+        edge_rows = graph.query(
+            f"""
+            MATCH (a)-[r]->(b)
+            RETURN id(r) AS id,
+                   id(a) AS source,
+                   type(r) AS type,
+                   id(b) AS target,
+                   properties(r) AS props
+            LIMIT {limit_edges}
+            """
+        ).result_set
+    except Exception:
+        edge_rows = graph.query(
+            f"""
+            MATCH (a)-[r]->(b)
+            RETURN id(a) AS source, type(r) AS type, id(b) AS target
+            LIMIT {limit_edges}
+            """
+        ).result_set
 
-    nodes = [
-        {"id": str(row[0]), "label": row[1] or "Entity", "name": str(row[2])[:48]}
-        for row in node_rows
-    ]
-    edges = [
-        {"source": str(row[0]), "type": row[1] or "RELATED", "target": str(row[2])}
-        for row in edge_rows
-    ]
+    nodes = []
+    for row in node_rows:
+        props = _json_safe_props(row[3]) if len(row) > 3 else {}
+        name = str(row[2]) if row[2] is not None else str(row[0])
+        nodes.append(
+            {
+                "id": str(row[0]),
+                "label": row[1] or "Entity",
+                "name": name[:64],
+                "properties": props,
+            }
+        )
+
+    edges = []
+    for i, row in enumerate(edge_rows):
+        if len(row) >= 5:
+            edge_id, source, etype, target, props = (
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+            )
+        else:
+            edge_id, source, etype, target, props = (
+                f"e{i}",
+                row[0],
+                row[1],
+                row[2],
+                {},
+            )
+        edges.append(
+            {
+                "id": str(edge_id),
+                "source": str(source),
+                "type": etype or "RELATED",
+                "target": str(target),
+                "properties": _json_safe_props(props),
+            }
+        )
+
     return {
         "graph": graph_name,
         "tool": "falkordb",
@@ -551,18 +715,27 @@ def fetch_tool_graph_snapshot(
     tool: str = "falkordb",
     limit_nodes: int = 60,
     limit_edges: int = 80,
+    name_of_graph: str | None = None,
     ):
     """Dispatch graph snapshot by selected RAG tool."""
     key = (tool or "falkordb").strip().lower()
     if key == "neo4j":
-        return fetch_neo4j_snapshot(limit_nodes=limit_nodes, limit_edges=limit_edges)
+        return fetch_neo4j_snapshot(
+            limit_nodes=limit_nodes,
+            limit_edges=limit_edges,
+            name_of_graph=name_of_graph,
+        )
     if key in {"vector", "chroma", "chromadb"}:
         return fetch_vector_snapshot()
-    return fetch_graph_snapshot(limit_nodes=limit_nodes, limit_edges=limit_edges)
+    return fetch_graph_snapshot(
+        name_of_graph=name_of_graph,
+        limit_nodes=limit_nodes,
+        limit_edges=limit_edges,
+    )
 
 # ======================================================
 def _graph_already_built(db: FalkorDB, name_of_graph: str) -> bool:
-    """True if FalkorDB already has this graph with data (skip Gemini re-processing)."""
+    """True if FalkorDB already has this graph with data (skip LLM re-processing)."""
     force = os.getenv("FORCE_REBUILD_GRAPH", "").strip().lower() in {"1", "true", "yes"}
     if force:
         print("FORCE_REBUILD_GRAPH set — rebuilding knowledge graph")

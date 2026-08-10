@@ -103,17 +103,56 @@ def _ollama_model(model_name: str | None = None) -> OllamaGenerativeModel:
 
 def get_generative_model(
     model_name: str | None = None,
-    ) -> Union[GenerativeModel, OllamaGenerativeModel]:
-    """Return the configured generative model (Gemini by default for GraphRAG)."""
-    provider = (
-        os.getenv("LLM_PROVIDER") or os.getenv("LLM_BACKEND") or "gemini"
+    provider: str | None = None,
+) -> Union[GenerativeModel, OllamaGenerativeModel]:
+    """Return a generative model.
+
+    provider: 'ollama' | 'gemini' — overrides LLM_PROVIDER when set.
+    """
+    chosen = (
+        provider
+        or os.getenv("LLM_PROVIDER")
+        or os.getenv("LLM_BACKEND")
+        or "ollama"
     ).strip().lower()
 
-    if provider in ("gemini", "google"):
+    if chosen in ("gemini", "google"):
         return _gemini_model(model_name)
-    if provider in ("ollama", "local"):
+    if chosen in ("ollama", "local", "llama", "llama3"):
         return _ollama_model(model_name)
 
     raise ValueError(
-        f"Unsupported LLM_PROVIDER={provider!r}. Use 'ollama' or 'gemini'."
+        f"Unsupported LLM provider={chosen!r}. Use 'ollama' or 'gemini'."
     )
+
+
+def list_chat_llms() -> list[dict]:
+    """Catalog of chat LLMs the UI can pick from."""
+    ollama_model = os.getenv("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+    gemini_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+    default_provider = (
+        os.getenv("LLM_PROVIDER") or os.getenv("LLM_BACKEND") or "ollama"
+    ).strip().lower()
+    if default_provider in ("google",):
+        default_provider = "gemini"
+    if default_provider in ("local", "llama", "llama3"):
+        default_provider = "ollama"
+
+    return [
+        {
+            "id": "ollama",
+            "provider": "ollama",
+            "label": "Llama (Ollama)",
+            "model": ollama_model,
+            "description": f"Local · {ollama_model}",
+            "default": default_provider == "ollama",
+        },
+        {
+            "id": "gemini",
+            "provider": "gemini",
+            "label": "Gemini",
+            "model": gemini_model,
+            "description": f"Cloud · {gemini_model}",
+            "default": default_provider == "gemini",
+        },
+    ]

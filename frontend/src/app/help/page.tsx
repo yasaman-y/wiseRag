@@ -21,8 +21,8 @@ export default function HelpPage() {
           Concepts & how Wise works
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-[var(--neu-muted)] sm:text-base">
-          Start with chunking — it controls how uploaded PDFs are split before
-          the knowledge graph is built.
+          Start with Architecture for the cabinet-and-librarian picture, then
+          chunking for how uploaded PDFs are split before the graph is built.
         </p>
       </header>
 

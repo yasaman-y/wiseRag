@@ -30,9 +30,9 @@ const toolOptions = (Object.keys(TOOL_LABELS) as RagTool[]).map((value) => ({
   label: TOOL_LABELS[value],
   description:
     value === "neo4j"
-      ? "Graph database with GraphRAG"
+      ? "Graphiti temporal KG on Neo4j"
       : value === "falkordb"
-        ? "GraphRAG SDK + library view"
+        ? "Graphiti temporal KG on FalkorDB"
         : "Embedding-based retrieval",
 }));
 
@@ -63,13 +63,13 @@ export default function CreateKnowledgePage() {
       return;
     }
 
-    const resolvedGraph =
-      tool === "falkordb"
-        ? sanitizeGraphName(graphName) || suggestGraphName(name)
-        : undefined;
+    const needsGraph = tool === "falkordb" || tool === "neo4j";
+    const resolvedGraph = needsGraph
+      ? sanitizeGraphName(graphName) || suggestGraphName(name)
+      : undefined;
 
-    if (tool === "falkordb" && !resolvedGraph) {
-      setError("Enter a FalkorDB graph name (letters, numbers, underscores).");
+    if (needsGraph && !resolvedGraph) {
+      setError("Enter a graph name (letters, numbers, underscores).");
       return;
     }
 
@@ -83,7 +83,7 @@ export default function CreateKnowledgePage() {
         chunking,
         graphName: resolvedGraph,
       });
-      if (tool === "falkordb") {
+      if (needsGraph) {
         try {
           await registerKnowledgeBase({
             kbId: kb.id,
@@ -125,7 +125,7 @@ export default function CreateKnowledgePage() {
               const next = e.target.value;
               setName(next);
               setError("");
-              if (!graphTouched && tool === "falkordb") {
+              if (!graphTouched && (tool === "falkordb" || tool === "neo4j")) {
                 setGraphName(suggestGraphName(next));
               }
             }}
@@ -144,18 +144,30 @@ export default function CreateKnowledgePage() {
             options={toolOptions}
             onChange={(next) => {
               setTool(next);
-              if (next === "falkordb" && !graphTouched && name.trim()) {
+              if (
+                (next === "falkordb" || next === "neo4j") &&
+                !graphTouched &&
+                name.trim()
+              ) {
                 setGraphName(suggestGraphName(name));
               }
             }}
           />
 
-          {tool === "falkordb" ? (
+          {tool === "falkordb" || tool === "neo4j" ? (
             <NeuInput
-              label="FalkorDB graph name"
+              label={
+                tool === "neo4j"
+                  ? "Neo4j / Graphiti group name"
+                  : "FalkorDB graph name"
+              }
               placeholder="e.g. product_research_q3"
               value={graphName}
-              hint="Stored in FalkorDB as this graph. Use letters, numbers, and underscores — each knowledge base needs a unique name."
+              hint={
+                tool === "neo4j"
+                  ? "Graphiti stores this KB under group_id in Neo4j. Use letters, numbers, and underscores."
+                  : "Stored in FalkorDB as this graph (Graphiti database). Use letters, numbers, and underscores."
+              }
               onChange={(e) => {
                 setGraphTouched(true);
                 setGraphName(e.target.value);

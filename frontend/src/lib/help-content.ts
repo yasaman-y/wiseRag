@@ -56,6 +56,29 @@ export const CHUNKING_HELP: Record<
 
 export const HELP_TOPICS: HelpTopic[] = [
   {
+    id: "architecture",
+    title: "Architecture",
+    intro:
+      "In short: the cabinet and the librarian. Wise separates where knowledge lives from how it is read, understood, and filed — so storage stays reliable while intelligence stays flexible.",
+    sections: [
+      {
+        id: "cabinet",
+        title: "Graph database — the cabinet",
+        body: "Neo4j or FalkorDB is the cabinet: the place where information is stored in an organized, secure way and retrieved when you browse the graph or ask questions. It does not decide what the documents mean — it holds the structured result.",
+      },
+      {
+        id: "librarian",
+        title: "Intelligent framework — the librarian",
+        body: "Graphiti is the expert librarian: it reads your documents, extracts key facts, notices how content changes over time, and decides what belongs in the cabinet and where each piece should go.",
+      },
+      {
+        id: "together",
+        title: "How they work together",
+        body: "When you upload a PDF, the librarian processes the text and writes entities and relationships into the cabinet. When you chat or open the Graph tab, Wise reads from that cabinet. Keeping these roles separate means you can swap or scale the database without rewriting how knowledge is extracted.",
+      },
+    ],
+  },
+  {
     id: "chunking",
     title: "Chunking strategy",
     intro:

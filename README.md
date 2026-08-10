@@ -1,192 +1,104 @@
-# Wise — GraphRAG app
+# Wise — GraphRAG / Graphiti app
 
 **UI:** Next.js (`frontend/`) — http://localhost:3000  
-**API:** Flask (`app/`) — http://localhost:5000  
+**API:** FastAPI (`app/`) — http://localhost:5000  
 
-Selectable backends (UI today; API wiring in progress):
+Selectable backends:
 
 | Tool | Engine | Local URL |
 |------|--------|-----------|
-| `falkordb` | FalkorDB GraphRAG | redis `localhost:6379`, UI `:3001` |
-| `neo4j` | Neo4j | http://localhost:7474 , bolt `:7687` |
+| `falkordb` | FalkorDB + Graphiti | redis `localhost:6379`, UI `:3001` |
+| `neo4j` | Neo4j + Graphiti | http://localhost:7474 , bolt `:7687` |
 | `vector` | Chroma | http://localhost:8000 |
 
 ## Project layout
 
 ```
 wise/
-├── frontend/            # Next.js UI  → npm run dev  (:3000)
-├── app/                 # Flask API + GraphRAG
-│   ├── data/            # uploads, ontology, seed docs
-│   └── src/             # main.py, functions.py, llm.py
-├── docker-compose.yml   # falkordb + neo4j + chroma (+ optional app)
-├── Dockerfile
+├── frontend/                 # Next.js UI
+│   └── Dockerfile            # production UI image
+├── app/                      # FastAPI + Graphiti / GraphRAG
+│   ├── data/                 # uploads, KB graphs, text sources
+│   └── src/                  # main.py, functions, llm, OCR…
+├── deploy/
+│   └── SERVER.md             # server architecture + ops
+├── scripts/
+│   ├── server-up.sh          # one-command server bring-up
+│   ├── ollama-pull-graphiti-models.sh
+│   └── start_dots_ocr_server.sh
+├── docker-compose.yml        # base: DBs + Ollama + app
+├── docker-compose.server.yml # overlay: web UI + always-restart
+├── Dockerfile                # API image
 ├── requirements.txt
 ├── .env.example
 └── README.md
 ```
 
-## Local run structure (recommended)
+## Local development (recommended)
 
-Run **databases in Docker**, **API + UI on the host** (easiest for development).
-
-```
-┌───────────────────── your machine ─────────────────────┐
-│                                                        │
-│  browser ──► Next.js UI (:3000)                        │
-│                 │                                      │
-│                 ▼                                      │
-│              Flask API (:5000)  ◄── python app/src/main.py
-│                 │                                      │
-│     ┌───────────┼───────────────┐                      │
-│     ▼           ▼               ▼                      │
-│  FalkorDB    Neo4j           Chroma                    │
-│  :6379       :7474/:7687     :8000                     │
-│  (docker)    (docker)        (docker)                  │
-└────────────────────────────────────────────────────────┘
-```
-
-### 0) One-time setup
+DBs in Docker; API + UI on the host.
 
 ```bash
-cd /home/yasaman/Documents/project/Rag/wise
-
-# Python
-python3 -m venv .venv
-source .venv/bin/activate
-pip install --upgrade pip
-pip install -r requirements.txt
-python -m spacy download en_core_web_sm
-
-# Env
 cp .env.example .env
-# Set GEMINI_API_KEY in .env
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt && python -m spacy download en_core_web_sm
 
-# Frontend
-cd frontend && npm install && cd ..
+docker compose up -d falkordb neo4j chroma ollama
+# optional: docker compose run --rm ollama-init
+
+python app/src/main.py          # :5000
+cd frontend && npm install && npm run dev   # :3000
 ```
 
-### 1) Start all DBs (Docker)
+| Service | URL |
+|---------|-----|
+| Wise UI | http://localhost:3000 |
+| API | http://localhost:5000 |
+| FalkorDB UI | http://localhost:3001 |
+| Neo4j | http://localhost:7474 |
+| Chroma | http://localhost:8000 |
+| Ollama | http://localhost:11434 |
+
+## Move to a server (Docker Compose)
+
+Full guide: **[deploy/SERVER.md](deploy/SERVER.md)**
 
 ```bash
-# all three backends
-docker compose up -d falkordb neo4j chroma
+git clone <this-repo> && cd wise
+cp .env.example .env
+# Set NEO4J_PASSWORD, NEXT_PUBLIC_API_URL=http://SERVER_IP:5000,
+#     FRONTEND_URL=http://SERVER_IP:3000, LLM_PROVIDER=ollama
 
-# or only what you need:
-# docker compose up -d falkordb
-# docker compose up -d neo4j
-# docker compose up -d chroma
+chmod +x scripts/server-up.sh
+./scripts/server-up.sh
 ```
 
-Check:
+Equivalent:
 
 ```bash
-docker compose ps
-curl -s http://localhost:8000/api/v2/heartbeat   # Chroma
-# Neo4j Browser: http://localhost:7474  (neo4j / wise-neo4j-password)
-# FalkorDB UI:   http://localhost:3001
+docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
 ```
 
-### 2) Start Flask API (host)
+| Container | Role | Port |
+|-----------|------|------|
+| `mindro-web` | Next.js UI | 3000 |
+| `mindro-app` | FastAPI / Graphiti | 5000 |
+| `mindro-falkordb` | graph store | 6379 / UI 3001 |
+| `mindro-neo4j` | graph store | 7474 / 7687 |
+| `mindro-chroma` | vectors | 8000 |
+| `mindro-ollama` | local LLM + embeds | 11434 |
 
 ```bash
-source .venv/bin/activate
-python app/src/main.py
-# interactive docs: http://localhost:5000/docs
+docker compose -f docker-compose.yml -f docker-compose.server.yml logs -f app web
+docker compose -f docker-compose.yml -f docker-compose.server.yml down
 ```
 
-→ http://localhost:5000
+## Environment
 
-### 3) Start Next.js UI (host)
+See `.env.example`. Important for servers:
 
-```bash
-cd frontend
-npm run dev
-```
-
-→ http://localhost:3000
-
-### Local URLs
-
-| Service        | URL |
-|----------------|-----|
-| **Wise UI**    | http://localhost:3000 |
-| Flask API      | http://localhost:5000 |
-| FalkorDB UI    | http://localhost:3001 |
-| Neo4j Browser  | http://localhost:7474 |
-| Chroma API     | http://localhost:8000 |
-
-### Chroma only (standalone Docker)
-
-```bash
-docker run -d --name mindro-chroma \
-  -p 8000:8000 \
-  -v chroma_data:/data \
-  chromadb/chroma:1.5.3
-
-# heartbeat
-curl http://localhost:8000/api/v2/heartbeat
-```
-
-Python client (when wired):
-
-```python
-import chromadb
-client = chromadb.HttpClient(host="localhost", port=8000)
-```
-
-## Full Docker deploy (API + DBs)
-
-UI still runs on the host (`npm run dev`) unless you add a frontend service later.
-
-```bash
-cd /home/yasaman/Documents/project/Rag/wise
-cp .env.example .env   # set GEMINI_API_KEY
-
-docker compose up --build -d
-```
-
-| Service   | URL / port |
-|-----------|------------|
-| Flask API | http://localhost:5000 |
-| FalkorDB  | `:6379` / UI `:3001` |
-| Neo4j     | `:7474` / bolt `:7687` |
-| Chroma    | `:8000` |
-
-```bash
-docker compose ps
-docker compose logs -f app
-docker compose logs -f chroma
-docker compose down          # stop
-docker compose down -v       # stop + wipe DB volumes
-```
-
-Compose overrides for the `app` container:
-
-- `FALKORDB_HOST=falkordb`
-- `NEO4J_URI=bolt://neo4j:7687`
-- `CHROMA_HOST=chroma`
-
-## Environment variables
-
-See `.env.example`. Important ones:
-
-- `GEMINI_API_KEY` — required for ontology / GraphRAG
-- `FALKORDB_HOST` / `FALKORDB_PORT` — `localhost` locally, `falkordb` in Compose
-- `NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD`
-- `CHROMA_HOST` / `CHROMA_PORT` — `localhost:8000` locally, `chroma:8000` in Compose
-- `DATA_DIR` — must end with `/`
-- `UPLOAD_FOLDER` — PDF upload directory
-- `FRONTEND_URL` — default `http://localhost:3000`
-
-
-
-
-
-
-
-
-
-
-
-
+- `LLM_PROVIDER=ollama` — no Gemini quota on the server
+- `NEXT_PUBLIC_API_URL` — public API URL for the browser (rebuild `web` after change)
+- `FRONTEND_URL` — CORS / links back to the UI
+- `OLLAMA_MODEL` / `OLLAMA_EMBED_MODEL` — pulled by `ollama-init`
+- `DOTS_OCR_*` — optional scanned-PDF OCR via host `llama-server`

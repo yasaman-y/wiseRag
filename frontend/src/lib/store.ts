@@ -61,15 +61,15 @@ export function useKnowledgeStore() {
         sanitizeGraphName(input.graphName || "") || graphNameForKb(id);
       const existing = readStore();
       if (
-        input.tool === "falkordb" &&
+        (input.tool === "falkordb" || input.tool === "neo4j") &&
         existing.some(
           (kb) =>
-            kb.tool === "falkordb" &&
+            (kb.tool === "falkordb" || kb.tool === "neo4j") &&
             kb.graphName.toLowerCase() === graphName.toLowerCase(),
         )
       ) {
         throw new Error(
-          `Falkor graph “${graphName}” is already used by another knowledge base.`,
+          `Graph name “${graphName}” is already used by another knowledge base.`,
         );
       }
       const kb: KnowledgeBase = {
@@ -113,6 +113,7 @@ export function useKnowledgeStore() {
         name: string;
         sizeLabel: string;
         status?: DocumentItem["status"];
+        error?: string;
       },
     ) => {
       const current = readStore();
@@ -120,13 +121,18 @@ export function useKnowledgeStore() {
         if (kb.id !== id) return kb;
         const status = file.status ?? "ready";
         const existing = kb.documents.find((d) => d.name === file.name);
+        const error =
+          status === "error"
+            ? file.error ?? existing?.error
+            : undefined;
         const doc = existing
-          ? { ...existing, sizeLabel: file.sizeLabel, status }
+          ? { ...existing, sizeLabel: file.sizeLabel, status, error }
           : {
               id: crypto.randomUUID(),
               name: file.name,
               sizeLabel: file.sizeLabel,
               status,
+              error,
               addedAt: new Date().toISOString(),
             };
         const maybeSame =

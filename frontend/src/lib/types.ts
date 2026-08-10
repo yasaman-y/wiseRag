@@ -15,7 +15,7 @@ export interface KnowledgeBase {
   type: KnowledgeType;
   tool: RagTool;
   chunking: ChunkingStrategy;
-  /** FalkorDB graph name chosen at create time */
+  /** Graphiti group / FalkorDB graph name chosen at create time */
   graphName: string;
   createdAt: string;
   documents: DocumentItem[];
@@ -50,6 +50,8 @@ export interface DocumentItem {
   sizeLabel: string;
   status: "queued" | "processing" | "ready" | "error" | "cancelled";
   addedAt: string;
+  /** Last upload/index failure message, when status is error */
+  error?: string;
 }
 
 export interface MaybeSamePair {
@@ -67,8 +69,8 @@ export interface ChatMessage {
 }
 
 export const TOOL_LABELS: Record<RagTool, string> = {
-  neo4j: "Neo4j GraphRAG",
-  falkordb: "FalkorDB GraphRAG SDK",
+  neo4j: "Neo4j + Graphiti",
+  falkordb: "FalkorDB + Graphiti",
   vector: "Vector Database",
 };
 

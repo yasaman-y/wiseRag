@@ -6,6 +6,7 @@ import { FolderOpen, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { NeuButton } from "@/components/ui/NeuButton";
 import { NeuCard } from "@/components/ui/NeuCard";
+import { LoadingBlock, LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { deleteBackendGraph, type RagToolApi } from "@/lib/api";
 import { useKnowledgeStore } from "@/lib/store";
 import {
@@ -116,8 +117,17 @@ export default function LibraryPage() {
               onClick={() => void onClearAll()}
               className="w-full text-[var(--neu-danger)] sm:w-auto"
             >
-              <Trash2 className="h-4 w-4" />
-              {clearing ? "Clearing…" : "Clear all"}
+              {clearing ? (
+                <>
+                  <LoadingSpinner size="sm" label="Clearing" />
+                  Clearing…
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-4 w-4" />
+                  Clear all
+                </>
+              )}
             </NeuButton>
           ) : null}
           <Link href="/create" className="w-full sm:w-auto">
@@ -135,7 +145,7 @@ export default function LibraryPage() {
 
       {!ready ? (
         <NeuCard inset>
-          <p className="text-[var(--neu-muted)]">Loading library…</p>
+          <LoadingBlock label="Loading library…" />
         </NeuCard>
       ) : items.length === 0 ? (
         <NeuCard inset className="flex flex-col items-center gap-4 px-4 py-10 text-center sm:py-14">
@@ -202,7 +212,11 @@ export default function LibraryPage() {
                   className="text-[var(--neu-danger)]"
                   aria-label={`Delete ${kb.name}`}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  {busyId === kb.id ? (
+                    <LoadingSpinner size="sm" label="Deleting" />
+                  ) : (
+                    <Trash2 className="h-4 w-4" />
+                  )}
                   {busyId === kb.id ? "…" : "Delete"}
                 </NeuButton>
               </div>

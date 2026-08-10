@@ -1,8 +1,19 @@
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:5000";
 
-export type GraphNode = { id: string; label: string; name: string };
-export type GraphEdge = { source: string; type: string; target: string };
+export type GraphNode = {
+  id: string;
+  label: string;
+  name: string;
+  properties?: Record<string, string | number | boolean | null>;
+};
+export type GraphEdge = {
+  id?: string;
+  source: string;
+  type: string;
+  target: string;
+  properties?: Record<string, string | number | boolean | null>;
+};
 
 export type RagToolApi = "falkordb" | "neo4j" | "vector" | "all";
 
@@ -34,6 +45,21 @@ export type UploadResult = {
   chunk_count?: number;
   node_count: number;
   edge_count: number;
+  indexed_at?: string;
+  size_label?: string;
+};
+
+export type IndexedDocument = {
+  name: string;
+  size_bytes: number;
+  size_label: string;
+  indexed_at: string;
+  chunking?: string | null;
+  chunk_count?: number | null;
+  node_count?: number | null;
+  edge_count?: number | null;
+  status?: string;
+  error?: string | null;
 };
 
 export type UploadHandle = {
@@ -127,10 +153,11 @@ export function uploadPdf(
     kbId: string;
     graph: string;
     chunking?: string;
+    tool?: RagToolApi;
     onProgress?: (p: UploadProgress) => void;
   },
 ): UploadHandle {
-  const { kbId, graph, chunking, onProgress } = options;
+  const { kbId, graph, chunking, tool, onProgress } = options;
   const xhr = new XMLHttpRequest();
   let indexTimer: ReturnType<typeof setInterval> | null = null;
   let indexPercent = 35;
@@ -149,6 +176,7 @@ export function uploadPdf(
     body.append("kb_id", kbId);
     body.append("graph", graph);
     if (chunking) body.append("chunking", chunking);
+    if (tool) body.append("tool", tool);
 
     const startIndexingEstimate = () => {
       if (aborted) return;
@@ -221,6 +249,24 @@ export function uploadPdf(
   };
 }
 
+export async function fetchIndexedDocuments(options: {
+  kbId?: string;
+  graph?: string;
+}): Promise<{ graph: string; count: number; documents: IndexedDocument[] }> {
+  try {
+    const params = new URLSearchParams();
+    if (options.kbId) params.set("kb_id", options.kbId);
+    if (options.graph) params.set("graph", options.graph);
+    const res = await fetch(`${API_URL}/documents?${params}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(await readError(res));
+    return res.json();
+  } catch (err) {
+    throw networkErrorMessage(err, "load indexed documents");
+  }
+}
+
 export async function fetchGraph(
   tool: RagToolApi = "falkordb",
   options?: { kbId?: string; graph?: string },
@@ -237,9 +283,57 @@ export async function fetchGraph(
   }
 }
 
+export type ChatLlmOption = {
+  id: string;
+  provider: "ollama" | "gemini" | string;
+  label: string;
+  model: string;
+  description?: string;
+  default?: boolean;
+};
+
+export async function fetchChatLlms(): Promise<{
+  llms: ChatLlmOption[];
+  default: string;
+}> {
+  try {
+    const res = await fetch(`${API_URL}/llms`, { cache: "no-store" });
+    if (!res.ok) throw new Error(await readError(res));
+    return res.json();
+  } catch (err) {
+    // Fallback if API is old / unreachable
+    return {
+      llms: [
+        {
+          id: "ollama",
+          provider: "ollama",
+          label: "Llama (Ollama)",
+          model: "llama3.2:1b",
+          description: "Local · llama3.2:1b",
+          default: true,
+        },
+        {
+          id: "gemini",
+          provider: "gemini",
+          label: "Gemini",
+          model: "gemini-3.5-flash",
+          description: "Cloud · Gemini",
+        },
+      ],
+      default: "ollama",
+    };
+  }
+}
+
 export async function chatWithGraph(
   message: string,
-  options: { kbId: string; graph: string },
+  options: {
+    kbId: string;
+    graph: string;
+    tool?: RagToolApi;
+    llm?: string;
+    model?: string;
+  },
 ): Promise<string> {
   try {
     const res = await fetch(`${API_URL}/chat`, {
@@ -249,6 +343,9 @@ export async function chatWithGraph(
         message,
         kb_id: options.kbId,
         graph: options.graph,
+        tool: options.tool,
+        llm: options.llm,
+        model: options.model,
       }),
     });
     if (!res.ok) throw new Error(await readError(res));

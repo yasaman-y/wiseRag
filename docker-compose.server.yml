@@ -1,0 +1,52 @@
+# Server deploy overlay — use WITH the base compose file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
+#   ./scripts/server-up.sh
+#
+# Stack:
+#   web (Next.js) → app (FastAPI/Graphiti) → falkordb / neo4j / chroma / ollama
+
+services:
+  ollama:
+    restart: always
+    # Uncomment on NVIDIA GPU servers:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  app:
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    environment:
+      # Browser hits the public API URL; containers talk by service name
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      DOTS_OCR_URL: ${DOTS_OCR_URL:-http://host.docker.internal:8111}
+
+  # Next.js UI (production)
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Must be reachable from the user's browser (server public IP/DNS)
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5000}
+    image: mindro-web:latest
+    container_name: mindro-web
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    environment:
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    depends_on:
+      app:
+        condition: service_started
+    restart: always
