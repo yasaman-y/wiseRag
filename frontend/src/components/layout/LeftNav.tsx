@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Home, Library, Plus } from "lucide-react";
+import { BookOpen, CircleHelp, Home, Library, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -8,6 +8,7 @@ const items = [
   { href: "/", label: "Home", icon: Home },
   { href: "/create", label: "Create", icon: Plus },
   { href: "/library", label: "Library", icon: Library },
+  { href: "/help", label: "Help", icon: CircleHelp },
   { href: "/about", label: "About", icon: BookOpen },
 ];
 

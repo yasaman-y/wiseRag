@@ -4,13 +4,18 @@ const API_URL =
 export type GraphNode = { id: string; label: string; name: string };
 export type GraphEdge = { source: string; type: string; target: string };
 
+export type RagToolApi = "falkordb" | "neo4j" | "vector" | "all";
+
 export type GraphSnapshot = {
   graph: string;
+  tool?: RagToolApi;
   node_count: number;
   edge_count: number;
   nodes: GraphNode[];
   edges: GraphEdge[];
   ui?: string;
+  ui_label?: string;
+  message?: string;
   error?: string;
 };
 
@@ -24,6 +29,9 @@ export type UploadProgress = {
 export type UploadResult = {
   message: string;
   filename: string;
+  graph?: string;
+  chunking?: string;
+  chunk_count?: number;
   node_count: number;
   edge_count: number;
 };
@@ -32,8 +40,6 @@ export type UploadHandle = {
   promise: Promise<UploadResult>;
   abort: () => void;
 };
-
-export type RagToolApi = "falkordb" | "neo4j" | "vector" | "all";
 
 function pickErrorMessage(data: Record<string, unknown>, fallback: string) {
   const detail = data.detail;
@@ -70,16 +76,61 @@ async function readError(res: Response): Promise<string> {
   }
 }
 
+function networkErrorMessage(err: unknown, action: string): Error {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (
+    raw === "Failed to fetch" ||
+    raw === "NetworkError when attempting to fetch resource." ||
+    raw.includes("NetworkError")
+  ) {
+    return new Error(
+      `Cannot reach Wise API at ${API_URL} (${action}). Start it with: python app/src/main.py`,
+    );
+  }
+  return err instanceof Error ? err : new Error(raw);
+}
+
+export async function registerKnowledgeBase(input: {
+  kbId: string;
+  name?: string;
+  graph: string;
+  chunking?: string;
+}): Promise<{ graph: string; chunking?: string }> {
+  try {
+    const res = await fetch(`${API_URL}/knowledge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kb_id: input.kbId,
+        name: input.name,
+        graph: input.graph,
+        chunking: input.chunking,
+      }),
+    });
+    if (!res.ok) throw new Error(await readError(res));
+    const data = (await res.json()) as { graph: string; chunking?: string };
+    return { graph: data.graph, chunking: data.chunking };
+  } catch (err) {
+    throw networkErrorMessage(err, "create knowledge base");
+  }
+}
+
 /**
- * Upload PDF with progress + abort:
+ * Upload PDF with progress + abort into a specific KB graph:
  * - 0–35%: real browser upload progress
  * - 35–95%: indexing wait (server GraphRAG) — estimated creep
  * - 100%: done
  */
 export function uploadPdf(
   file: File,
-  onProgress?: (p: UploadProgress) => void,
+  options: {
+    kbId: string;
+    graph: string;
+    chunking?: string;
+    onProgress?: (p: UploadProgress) => void;
+  },
 ): UploadHandle {
+  const { kbId, graph, chunking, onProgress } = options;
   const xhr = new XMLHttpRequest();
   let indexTimer: ReturnType<typeof setInterval> | null = null;
   let indexPercent = 35;
@@ -95,6 +146,9 @@ export function uploadPdf(
   const promise = new Promise<UploadResult>((resolve, reject) => {
     const body = new FormData();
     body.append("file", file);
+    body.append("kb_id", kbId);
+    body.append("graph", graph);
+    if (chunking) body.append("chunking", chunking);
 
     const startIndexingEstimate = () => {
       if (aborted) return;
@@ -167,32 +221,65 @@ export function uploadPdf(
   };
 }
 
-export async function fetchGraph(): Promise<GraphSnapshot> {
-  const res = await fetch(`${API_URL}/graph`, { cache: "no-store" });
-  if (!res.ok) throw new Error(await readError(res));
-  return res.json();
+export async function fetchGraph(
+  tool: RagToolApi = "falkordb",
+  options?: { kbId?: string; graph?: string },
+): Promise<GraphSnapshot> {
+  try {
+    const params = new URLSearchParams({ tool });
+    if (options?.kbId) params.set("kb_id", options.kbId);
+    if (options?.graph) params.set("graph", options.graph);
+    const res = await fetch(`${API_URL}/graph?${params}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(await readError(res));
+    return res.json();
+  } catch (err) {
+    throw networkErrorMessage(err, "load graph");
+  }
 }
 
-export async function chatWithGraph(message: string): Promise<string> {
-  const res = await fetch(`${API_URL}/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message }),
-  });
-  if (!res.ok) throw new Error(await readError(res));
-  const data = await res.json();
-  return String(data.response ?? "");
+export async function chatWithGraph(
+  message: string,
+  options: { kbId: string; graph: string },
+): Promise<string> {
+  try {
+    const res = await fetch(`${API_URL}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message,
+        kb_id: options.kbId,
+        graph: options.graph,
+      }),
+    });
+    if (!res.ok) throw new Error(await readError(res));
+    const data = await res.json();
+    return String(data.response ?? "");
+  } catch (err) {
+    throw networkErrorMessage(err, "chat");
+  }
 }
 
 export async function deleteBackendGraph(
   tool: RagToolApi,
-  options?: { clearFiles?: boolean },
-): Promise<{ message: string; tool: string; cleared: string[] }> {
+  options?: { clearFiles?: boolean; kbId?: string; graph?: string },
+): Promise<{
+  message: string;
+  tool: string;
+  cleared: string[];
+  warnings?: string[];
+  graph?: string;
+}> {
   const params = new URLSearchParams({ tool });
   if (options?.clearFiles) params.set("clear_files", "1");
-  const res = await fetch(`${API_URL}/graph?${params}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await readError(res));
-  return res.json();
+  if (options?.kbId) params.set("kb_id", options.kbId);
+  if (options?.graph) params.set("graph", options.graph);
+  try {
+    const res = await fetch(`${API_URL}/graph?${params}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(await readError(res));
+    return res.json();
+  } catch (err) {
+    throw networkErrorMessage(err, "delete graph");
+  }
 }
 
 export { API_URL };

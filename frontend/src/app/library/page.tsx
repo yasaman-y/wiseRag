@@ -28,7 +28,12 @@ export default function LibraryPage() {
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState("");
 
-  const onDeleteOne = async (id: string, name: string, tool: RagTool) => {
+  const onDeleteOne = async (
+    id: string,
+    name: string,
+    tool: RagTool,
+    graphName?: string,
+  ) => {
     const ok = window.confirm(
       `Delete “${name}” and wipe its ${TOOL_LABELS[tool]} data?`,
     );
@@ -37,10 +42,23 @@ export default function LibraryPage() {
     setBusyId(id);
     setError("");
     try {
-      await deleteBackendGraph(toolToApi(tool), { clearFiles: true });
+      const result = await deleteBackendGraph(toolToApi(tool), {
+        clearFiles: true,
+        kbId: id,
+        graph: graphName,
+      });
       deleteKnowledge(id);
+      if (result.warnings?.length) {
+        setError(result.warnings[0]);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Delete failed");
+      // Still drop the library card if the API is down / unreachable
+      deleteKnowledge(id);
+      setError(
+        err instanceof Error
+          ? `Removed from library. Backend wipe skipped: ${err.message}`
+          : "Removed from library; backend wipe skipped.",
+      );
       refresh();
     } finally {
       setBusyId(null);
@@ -154,6 +172,9 @@ export default function LibraryPage() {
               </div>
               <p className="text-sm text-[var(--neu-muted)] truncate-2">
                 {TYPE_LABELS[kb.type]} · {CHUNKING_LABELS[kb.chunking]}
+                {kb.tool === "falkordb" && kb.graphName
+                  ? ` · graph “${kb.graphName}”`
+                  : ""}
               </p>
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--neu-muted)]">
                 <span>{kb.documents.length} document(s)</span>
@@ -175,7 +196,9 @@ export default function LibraryPage() {
                   type="button"
                   variant="ghost"
                   disabled={busyId === kb.id || clearing}
-                  onClick={() => void onDeleteOne(kb.id, kb.name, kb.tool)}
+                  onClick={() =>
+                    void onDeleteOne(kb.id, kb.name, kb.tool, kb.graphName)
+                  }
                   className="text-[var(--neu-danger)]"
                   aria-label={`Delete ${kb.name}`}
                 >

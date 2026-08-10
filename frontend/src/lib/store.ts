@@ -8,14 +8,23 @@ import type {
   KnowledgeType,
   RagTool,
 } from "./types";
+import { graphNameForKb, sanitizeGraphName } from "./types";
 
 const STORAGE_KEY = "wise-knowledge-bases";
+
+function normalizeKb(raw: KnowledgeBase): KnowledgeBase {
+  return {
+    ...raw,
+    graphName: raw.graphName || graphNameForKb(raw.id),
+  };
+}
 
 function readStore(): KnowledgeBase[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as KnowledgeBase[]) : [];
+    const items = raw ? (JSON.parse(raw) as KnowledgeBase[]) : [];
+    return items.map(normalizeKb);
   } catch {
     return [];
   }
@@ -45,18 +54,36 @@ export function useKnowledgeStore() {
       type: KnowledgeType;
       tool: RagTool;
       chunking: ChunkingStrategy;
+      graphName?: string;
     }) => {
+      const id = crypto.randomUUID();
+      const graphName =
+        sanitizeGraphName(input.graphName || "") || graphNameForKb(id);
+      const existing = readStore();
+      if (
+        input.tool === "falkordb" &&
+        existing.some(
+          (kb) =>
+            kb.tool === "falkordb" &&
+            kb.graphName.toLowerCase() === graphName.toLowerCase(),
+        )
+      ) {
+        throw new Error(
+          `Falkor graph “${graphName}” is already used by another knowledge base.`,
+        );
+      }
       const kb: KnowledgeBase = {
-        id: crypto.randomUUID(),
+        id,
         name: input.name.trim(),
         type: input.type,
         tool: input.tool,
         chunking: input.chunking,
+        graphName,
         createdAt: new Date().toISOString(),
         documents: [],
         maybeSame: [],
       };
-      const next = [kb, ...readStore()];
+      const next = [kb, ...existing];
       persist(next);
       return kb;
     },

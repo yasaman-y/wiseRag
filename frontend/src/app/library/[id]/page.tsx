@@ -85,10 +85,14 @@ export default function KnowledgeWorkspacePage() {
   }, [uploading]);
 
   const loadGraph = useCallback(async () => {
+    if (!kb) return;
     setGraphLoading(true);
     setGraphError("");
     try {
-      const data = await fetchGraph();
+      const data = await fetchGraph(toolToApi(kb.tool), {
+        kbId: kb.id,
+        graph: kb.graphName,
+      });
       setGraph(data);
     } catch (err) {
       setGraphError(err instanceof Error ? err.message : "Failed to load graph");
@@ -96,13 +100,13 @@ export default function KnowledgeWorkspacePage() {
     } finally {
       setGraphLoading(false);
     }
-  }, []);
+  }, [kb]);
 
   useEffect(() => {
-    if (tab === "graph") {
+    if (tab === "graph" && kb) {
       void loadGraph();
     }
-  }, [tab, loadGraph]);
+  }, [tab, kb?.id, kb?.tool, loadGraph]);
 
   const tabs = useMemo(
     () =>
@@ -162,7 +166,12 @@ export default function KnowledgeWorkspacePage() {
           if (!file.name.toLowerCase().endsWith(".pdf")) {
             throw new Error("FalkorDB upload currently supports PDF only.");
           }
-          const handle = uploadPdf(file, setProgress);
+          const handle = uploadPdf(file, {
+            kbId: kb.id,
+            graph: kb.graphName,
+            chunking: kb.chunking,
+            onProgress: setProgress,
+          });
           uploadAbortRef.current = handle.abort;
           try {
             await handle.promise;
@@ -233,13 +242,17 @@ export default function KnowledgeWorkspacePage() {
     setUploadError("");
     try {
       if (uploading) stopUpload();
-      await deleteBackendGraph(toolToApi(kb.tool), { clearFiles: true });
+      await deleteBackendGraph(toolToApi(kb.tool), {
+        clearFiles: true,
+        kbId: kb.id,
+        graph: kb.graphName,
+      });
       deleteKnowledge(kb.id);
       router.push("/library");
     } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : "Failed to delete knowledge graph",
-      );
+      // Allow removing the library entry even if Chroma/Neo4j is offline
+      deleteKnowledge(kb.id);
+      router.push("/library");
     } finally {
       setDeleting(false);
     }
@@ -267,7 +280,10 @@ export default function KnowledgeWorkspacePage() {
           `${TOOL_LABELS[kb.tool]} chat is not wired yet — use FalkorDB for live answers.`,
         );
       }
-      const answer = await chatWithGraph(question);
+      const answer = await chatWithGraph(question, {
+        kbId: kb.id,
+        graph: kb.graphName,
+      });
       setMessages((m) => [
         ...m,
         {
@@ -353,7 +369,11 @@ export default function KnowledgeWorkspacePage() {
           <NeuCard className="flex flex-col gap-4">
             <h2 className="font-display text-xl font-semibold">Add documents</h2>
             <p className="text-sm text-[var(--neu-muted)]">
-              PDFs are sent to the API and indexed into FalkorDB (incremental merge).
+              {kb.tool === "falkordb"
+                ? "PDFs are sent to the API and indexed into FalkorDB (incremental merge)."
+                : kb.tool === "neo4j"
+                  ? "Documents are stored locally for now. Neo4j graph indexing is not wired yet — the Graph tab reads Neo4j directly."
+                  : "Documents are stored locally for now. Vector indexing into Chroma is not wired yet."}
             </p>
             <label
               className={`neu-inset flex min-h-40 cursor-pointer flex-col items-center justify-center gap-3 rounded-[22px] px-4 py-8 text-center transition-colors sm:min-h-48 sm:px-6 sm:py-10 ${
@@ -369,11 +389,17 @@ export default function KnowledgeWorkspacePage() {
                 {uploading
                   ? progress?.phase === "upload"
                     ? "Uploading PDF…"
-                    : "Indexing into FalkorDB…"
+                    : kb.tool === "falkordb"
+                      ? "Indexing into FalkorDB…"
+                      : "Processing…"
                   : "Drop PDFs or browse"}
               </span>
               <span className="text-xs text-[var(--neu-muted)]">
-                PDF → FastAPI → FalkorDB graph
+                {kb.tool === "falkordb"
+                  ? "PDF → FastAPI → FalkorDB graph"
+                  : kb.tool === "neo4j"
+                    ? "PDF → local store · Graph reads Neo4j"
+                    : "PDF → local store · Vector (Chroma)"}
               </span>
               <input
                 type="file"
@@ -503,10 +529,12 @@ export default function KnowledgeWorkspacePage() {
               <h2 className="font-display text-xl font-semibold">Knowledge graph</h2>
               <p className="mt-1 text-sm text-[var(--neu-muted)]">
                 {graphLoading
-                  ? "Loading from FalkorDB…"
+                  ? `Loading from ${TOOL_LABELS[kb.tool]}…`
                   : graph
-                    ? `${graph.node_count} nodes · ${graph.edge_count} edges in “${graph.graph}”`
-                    : "Live view from FalkorDB"}
+                    ? `${graph.node_count} nodes · ${graph.edge_count} edges${
+                        kb.tool === "falkordb" ? ` in “${graph.graph}”` : ""
+                      }`
+                    : `Live view from ${TOOL_LABELS[kb.tool]}`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -514,10 +542,11 @@ export default function KnowledgeWorkspacePage() {
               <NeuButton variant="ghost" type="button" onClick={() => void loadGraph()}>
                 Refresh
               </NeuButton>
-              {graph?.ui ? (
+              {graph?.ui && kb.tool !== "vector" ? (
                 <a href={graph.ui} target="_blank" rel="noreferrer">
                   <NeuButton variant="raised" type="button" className="gap-1.5 text-sm">
-                    Open Falkor UI
+                    {graph.ui_label ||
+                      (kb.tool === "neo4j" ? "Open Neo4j Browser" : "Open Falkor UI")}
                     <ExternalLink className="h-3.5 w-3.5" />
                   </NeuButton>
                 </a>
@@ -530,7 +559,7 @@ export default function KnowledgeWorkspacePage() {
           ) : null}
 
           <div className="neu-inset relative min-h-[240px] overflow-hidden rounded-[22px] p-3 sm:min-h-[320px] sm:p-6">
-            <GraphCanvas snapshot={graph} loading={graphLoading} />
+            <GraphCanvas snapshot={graph} loading={graphLoading} tool={kb.tool} />
           </div>
         </NeuCard>
       ) : null}
@@ -539,7 +568,11 @@ export default function KnowledgeWorkspacePage() {
         <NeuCard className="flex min-h-[360px] flex-col sm:min-h-[420px]">
           <h2 className="font-display text-xl font-semibold">Ask this knowledge</h2>
           <p className="mt-1 text-sm text-[var(--neu-muted)]">
-            Answers come from FalkorDB GraphRAG (Gemini) after documents are indexed.
+            {kb.tool === "falkordb"
+              ? "Answers come from FalkorDB GraphRAG after documents are indexed."
+              : kb.tool === "neo4j"
+                ? "Neo4j chat is not wired yet — use FalkorDB for live answers, or inspect the graph in Neo4j Browser."
+                : "Vector chat is not wired yet — use FalkorDB for live answers."}
           </p>
 
           <div className="neu-inset mt-4 flex max-h-[45dvh] min-h-[200px] flex-1 flex-col gap-3 overflow-y-auto rounded-[22px] p-3 sm:max-h-none sm:p-4">
@@ -595,9 +628,11 @@ export default function KnowledgeWorkspacePage() {
 function GraphCanvas({
   snapshot,
   loading,
+  tool,
 }: {
   snapshot: GraphSnapshot | null;
   loading: boolean;
+  tool: KnowledgeBase["tool"];
 }) {
   if (loading) {
     return (
@@ -610,13 +645,36 @@ function GraphCanvas({
   const nodes = snapshot?.nodes ?? [];
   const edges = snapshot?.edges ?? [];
 
-  if (!snapshot || snapshot.node_count === 0 || nodes.length === 0) {
+  if (tool === "vector") {
     return (
       <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 px-4 text-center">
-        <p className="text-sm font-medium text-[var(--neu-text)]">Graph is empty in FalkorDB</p>
+        <p className="text-sm font-medium text-[var(--neu-text)]">
+          No graph view for Vector Database
+        </p>
         <p className="max-w-md text-xs text-[var(--neu-muted)] sm:text-sm">
-          Upload a PDF on the Documents tab. Indexing needs a working Gemini API key.
-          You can also open the FalkorDB UI to inspect the graph.
+          {snapshot?.message ||
+            "Chroma stores embeddings, not nodes and edges. Use FalkorDB or Neo4j for a knowledge graph."}
+        </p>
+      </div>
+    );
+  }
+
+  if (!snapshot || snapshot.node_count === 0 || nodes.length === 0) {
+    const storeName = tool === "neo4j" ? "Neo4j" : "FalkorDB";
+    const uiHint =
+      tool === "neo4j"
+        ? "Open Neo4j Browser to inspect the database."
+        : "Open the FalkorDB UI to inspect the graph.";
+    return (
+      <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 px-4 text-center">
+        <p className="text-sm font-medium text-[var(--neu-text)]">
+          Graph is empty in {storeName}
+        </p>
+        <p className="max-w-md text-xs text-[var(--neu-muted)] sm:text-sm">
+          {tool === "neo4j"
+            ? "Neo4j indexing is not wired yet — the canvas reads whatever is already in Neo4j. Start Neo4j with docker compose up -d neo4j."
+            : "Upload a PDF on the Documents tab. Indexing needs a working LLM. "}
+          {uiHint}
         </p>
       </div>
     );
