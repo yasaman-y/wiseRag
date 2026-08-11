@@ -1,0 +1,1 @@
+restrict class strategy interest form follow hierarchy definition behavioralstrategy h t ij ofplayingactiona forhistoryh ij t markov strategy restrict behavioral strategy give time t

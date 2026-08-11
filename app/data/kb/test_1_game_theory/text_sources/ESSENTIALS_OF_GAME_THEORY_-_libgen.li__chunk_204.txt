@@ -1,0 +1,1 @@
+simple eg agent knowledge private payoff function include belief agent sactionsasuand dplayer andthoseofthe secondagent p p p p player p p p p bothplayer define bayesian game explain reason

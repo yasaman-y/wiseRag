@@ -1,0 +1,1 @@
+restrict qandeach specify payoff player stage game state payoff aggregate overall payoff

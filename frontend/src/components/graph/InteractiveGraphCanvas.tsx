@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import type { GraphEdge, GraphNode, GraphSnapshot } from "@/lib/api";
 import { NeuButton } from "@/components/ui/NeuButton";
+import { useTheme } from "@/components/ui/ThemeProvider";
 
 type LayoutId = "force" | "components" | "circle" | "grid" | "radial" | "arc";
 
@@ -104,7 +105,7 @@ function edgeAngleDeg(x1: number, y1: number, x2: number, y2: number) {
 }
 
 /** Soft fills so nodes read clearly against the gray canvas */
-const NODE_PALETTE = [
+const NODE_PALETTE_LIGHT = [
   { fill: "#ffffff", stroke: "#5b91c9" },
   { fill: "#eef6ff", stroke: "#4a7fb8" },
   { fill: "#f3f8f4", stroke: "#5a9a78" },
@@ -113,8 +114,17 @@ const NODE_PALETTE = [
   { fill: "#f0f4fa", stroke: "#6b7f9c" },
 ];
 
+const NODE_PALETTE_DARK = [
+  { fill: "#2a3342", stroke: "#6ea0d4" },
+  { fill: "#243246", stroke: "#7aa8d8" },
+  { fill: "#24382f", stroke: "#6db08c" },
+  { fill: "#3a3226", stroke: "#d4b07a" },
+  { fill: "#352a36", stroke: "#b889a8" },
+  { fill: "#2a3340", stroke: "#8a9cb4" },
+];
+
 /** Distinct fills so connected components are easy to tell apart by eye */
-const COMPONENT_PALETTE = [
+const COMPONENT_PALETTE_LIGHT = [
   { fill: "#dbeafe", stroke: "#3b82f6", hull: "rgba(59,130,246,0.16)" },
   { fill: "#dcfce7", stroke: "#16a34a", hull: "rgba(22,163,74,0.16)" },
   { fill: "#ffedd5", stroke: "#ea580c", hull: "rgba(234,88,12,0.16)" },
@@ -125,16 +135,29 @@ const COMPONENT_PALETTE = [
   { fill: "#ede9fe", stroke: "#7c3aed", hull: "rgba(124,58,237,0.16)" },
 ];
 
-function colorForLabel(label: string) {
+const COMPONENT_PALETTE_DARK = [
+  { fill: "#1e3a5f", stroke: "#60a5fa", hull: "rgba(96,165,250,0.18)" },
+  { fill: "#1a3d2a", stroke: "#4ade80", hull: "rgba(74,222,128,0.16)" },
+  { fill: "#3d2a18", stroke: "#fb923c", hull: "rgba(251,146,60,0.16)" },
+  { fill: "#3d1f30", stroke: "#f472b6", hull: "rgba(244,114,182,0.16)" },
+  { fill: "#252045", stroke: "#818cf8", hull: "rgba(129,140,248,0.16)" },
+  { fill: "#3d3520", stroke: "#facc15", hull: "rgba(250,204,21,0.16)" },
+  { fill: "#1a3d3a", stroke: "#2dd4bf", hull: "rgba(45,212,191,0.16)" },
+  { fill: "#2e2448", stroke: "#a78bfa", hull: "rgba(167,139,250,0.16)" },
+];
+
+function colorForLabel(label: string, dark: boolean) {
+  const palette = dark ? NODE_PALETTE_DARK : NODE_PALETTE_LIGHT;
   let hash = 0;
   for (let i = 0; i < label.length; i++) {
     hash = (hash * 31 + label.charCodeAt(i)) | 0;
   }
-  return NODE_PALETTE[Math.abs(hash) % NODE_PALETTE.length];
+  return palette[Math.abs(hash) % palette.length];
 }
 
-function colorForComponent(componentId: number) {
-  return COMPONENT_PALETTE[Math.abs(componentId) % COMPONENT_PALETTE.length];
+function colorForComponent(componentId: number, dark: boolean) {
+  const palette = dark ? COMPONENT_PALETTE_DARK : COMPONENT_PALETTE_LIGHT;
+  return palette[Math.abs(componentId) % palette.length];
 }
 
 /** Undirected connected components (isolated nodes = size-1 components). */
@@ -214,7 +237,7 @@ function layoutConnectedComponents(
     const row = Math.floor(cid / cols);
     const cx = 40 + cellW * (col + 0.5);
     const cy = 40 + cellH * (row + 0.5);
-    const palette = colorForComponent(cid);
+    const palette = colorForComponent(cid, false);
 
     // Seed in a small local circle, then run local force
     const localEdges = edges.filter(
@@ -628,6 +651,17 @@ export function InteractiveGraphCanvas({
 }: {
   snapshot: GraphSnapshot;
 }) {
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
+  const graphInk = {
+    accent: isDark ? "#6ea0d4" : "#5b91c9",
+    accentStrong: isDark ? "#8bb4df" : "#4578b0",
+    accentSoft: isDark ? "#2a3a4f" : "#d4e3f4",
+    muted: isDark ? "#9aa3b2" : "#8a93a3",
+    text: isDark ? "#e6ebf2" : "#3d4654",
+    textSoft: isDark ? "#b0b8c6" : "#5f6b7a",
+    shadow: isDark ? "#0a0d12" : "#8a93a3",
+  };
   const nodesKey = useMemo(
     () => snapshot.nodes.map((n) => n.id).join("|"),
     [snapshot.nodes],
@@ -1103,11 +1137,16 @@ export function InteractiveGraphCanvas({
 
       {/* Graph stage — primary surface */}
       <div
-        className={`relative overflow-hidden rounded-[18px] bg-[linear-gradient(160deg,#d8dee8_0%,#cfd7e3_50%,#c5cedc_100%)] ${
+        className={`relative overflow-hidden rounded-[18px] ${
           isFullscreen
             ? "min-h-0 flex-1"
             : "min-h-[320px] sm:min-h-[420px]"
         }`}
+        style={{
+          background: isDark
+            ? "linear-gradient(160deg,#1a2029 0%,#171c24 50%,#141920 100%)"
+            : "linear-gradient(160deg,#d8dee8 0%,#cfd7e3 50%,#c5cedc 100%)",
+        }}
       >
         <svg
           ref={svgRef}
@@ -1133,8 +1172,8 @@ export function InteractiveGraphCanvas({
                 dx="0"
                 dy="2"
                 stdDeviation="2.5"
-                floodColor="#8a93a3"
-                floodOpacity="0.45"
+                floodColor={graphInk.shadow}
+                floodOpacity={isDark ? 0.7 : 0.45}
               />
             </filter>
             <marker
@@ -1148,7 +1187,7 @@ export function InteractiveGraphCanvas({
             >
               <path
                 d="M 0 0 L 10 5 L 0 10 z"
-                fill="#5b91c9"
+                fill={graphInk.accent}
                 fillOpacity="0.85"
               />
             </marker>
@@ -1163,7 +1202,7 @@ export function InteractiveGraphCanvas({
             >
               <path
                 d="M 0 0 L 10 5 L 0 10 z"
-                fill="#5b91c9"
+                fill={graphInk.accent}
                 fillOpacity="0.85"
               />
             </marker>
@@ -1180,8 +1219,8 @@ export function InteractiveGraphCanvas({
                       cy={h.cy}
                       rx={h.rx}
                       ry={h.ry}
-                      fill={h.color}
-                      stroke={colorForComponent(h.id).stroke}
+                      fill={colorForComponent(h.id, isDark).hull}
+                      stroke={colorForComponent(h.id, isDark).stroke}
                       strokeOpacity={0.45}
                       strokeWidth={2}
                       strokeDasharray="6 4"
@@ -1192,7 +1231,7 @@ export function InteractiveGraphCanvas({
                       textAnchor="middle"
                       fontSize="11"
                       fontWeight={600}
-                      fill={colorForComponent(h.id).stroke}
+                      fill={colorForComponent(h.id, isDark).stroke}
                       className="select-none"
                     >
                       Component {h.id + 1} · {h.size} node
@@ -1239,7 +1278,7 @@ export function InteractiveGraphCanvas({
                     y1={a.y}
                     x2={b.x}
                     y2={b.y}
-                    stroke="#5b91c9"
+                    stroke={graphInk.accent}
                     strokeOpacity={active ? 0.9 : 0.35}
                     strokeWidth={active ? 3.5 : 2}
                     markerStart={
@@ -1261,7 +1300,7 @@ export function InteractiveGraphCanvas({
                     <g transform={`translate(${mx} ${my}) rotate(${angle})`}>
                       <polygon
                         points="-7,-5 9,0 -7,5"
-                        fill="#5b91c9"
+                        fill={graphInk.accent}
                         fillOpacity={active ? 0.95 : 0.7}
                         className="pointer-events-none"
                       />
@@ -1273,7 +1312,7 @@ export function InteractiveGraphCanvas({
                       y={my - (arrowAt === "middle" ? 12 : 6)}
                       textAnchor="middle"
                       fontSize="10"
-                      fill={active ? "#4578b0" : "#8a93a3"}
+                      fill={active ? graphInk.accentStrong : graphInk.muted}
                       className="pointer-events-none select-none"
                     >
                       {e.type}
@@ -1287,8 +1326,8 @@ export function InteractiveGraphCanvas({
               const title = n.name || n.label;
               const colors =
                 layout === "components" && n.componentId != null
-                  ? colorForComponent(n.componentId)
-                  : colorForLabel(n.label || "Entity");
+                  ? colorForComponent(n.componentId, isDark)
+                  : colorForLabel(n.label || "Entity", isDark);
               const active =
                 selectedNodeId === n.id ||
                 hoverId === n.id ||
@@ -1314,8 +1353,8 @@ export function InteractiveGraphCanvas({
                 >
                   <circle
                     r={active ? r + 4 : r}
-                    fill={active ? "#d4e3f4" : colors.fill}
-                    stroke={active ? "#4578b0" : colors.stroke}
+                    fill={active ? graphInk.accentSoft : colors.fill}
+                    stroke={active ? graphInk.accentStrong : colors.stroke}
                     strokeWidth={active ? 3 : 2.25}
                     filter="url(#node-shadow)"
                   />
@@ -1326,7 +1365,7 @@ export function InteractiveGraphCanvas({
                         textAnchor="middle"
                         fontSize={nameFont}
                         fontWeight={600}
-                        fill="#3d4654"
+                        fill={graphInk.text}
                         className="pointer-events-none select-none"
                       >
                         {title.length > nameMaxChars
@@ -1338,7 +1377,7 @@ export function InteractiveGraphCanvas({
                           y={r + typeFont + 4}
                           textAnchor="middle"
                           fontSize={typeFont}
-                          fill="#5f6b7a"
+                          fill={graphInk.textSoft}
                           className="pointer-events-none select-none"
                         >
                           {n.label}

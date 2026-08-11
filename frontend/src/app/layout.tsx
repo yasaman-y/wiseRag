@@ -25,12 +25,18 @@ export const viewport = {
   viewportFit: "cover" as const,
 };
 
+const themeInitScript = `(function(){try{var k='wise-theme';var t=localStorage.getItem(k);if(t!=='light'&&t!=='dark'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
       className={`${outfit.variable} ${syne.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className="min-h-full min-h-dvh" suppressHydrationWarning>
         <AppShell>{children}</AppShell>
       </body>

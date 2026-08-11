@@ -1,0 +1,1 @@
+strategy solution particular purestrategy nash equilibrium true general game precise equivalence

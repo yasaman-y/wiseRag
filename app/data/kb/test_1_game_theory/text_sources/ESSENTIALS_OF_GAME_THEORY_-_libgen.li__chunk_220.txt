@@ -1,0 +1,1 @@
+computational technique exist bayesian game temporal structurethat bayesian game write extensive form chance move gtessential moclcls formulation game tree small induced normal form example algorithm bayesian game perfect information generalize backward induction define section call expectimax intuitively algorithm like standard backward induction algorithm give figure

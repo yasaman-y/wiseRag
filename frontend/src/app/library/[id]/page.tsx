@@ -27,13 +27,17 @@ import { InteractiveGraphCanvas } from "@/components/graph/InteractiveGraphCanva
 import {
   chatWithGraph,
   deleteBackendGraph,
+  cancelUploadIndex,
   fetchChatLlms,
   fetchGraph,
+  fetchIndexProgress,
   fetchIndexedDocuments,
   type ChatLlmOption,
   type GraphSnapshot,
+  type IndexProgressResponse,
   type IndexedDocument,
   type RagToolApi,
+  type UploadProgress,
 } from "@/lib/api";
 import { NeuSelect } from "@/components/ui/NeuSelect";
 import { useKnowledgeStore } from "@/lib/store";
@@ -57,11 +61,14 @@ import {
 type Tab = "documents" | "indexed" | "graph" | "chat";
 
 type IndexedRow = {
+  id: string;
   name: string;
   size_label: string;
   indexed_at: string;
   chunk_count?: number | null;
   status: string;
+  action?: string;
+  action_label?: string;
   error?: string | null;
 };
 
@@ -83,15 +90,39 @@ function formatIndexedStatus(status: string): string {
       return "Error";
     case "cancelled":
       return "Cancelled";
+    case "interrupted":
+      return "Interrupted";
     default:
       return status;
+  }
+}
+
+function formatIndexedAction(doc: {
+  action_label?: string | null;
+  action?: string | null;
+  status?: string;
+}): string {
+  if (doc.action_label) return doc.action_label;
+  switch (doc.action) {
+    case "upload_started":
+      return "Upload started";
+    case "upload_indexed":
+      return "Indexed successfully";
+    case "upload_stopped":
+      return "Upload stopped";
+    case "upload_failed":
+      return "Upload failed";
+    case "upload_interrupted":
+      return "Interrupted (app stopped)";
+    default:
+      return formatIndexedStatus(doc.status || "indexed");
   }
 }
 
 function statusBadgeTone(
   status: string,
 ): "accent" | "warn" | "muted" | "danger" {
-  if (status === "error") return "danger";
+  if (status === "error" || status === "interrupted") return "danger";
   if (status === "cancelled") return "warn";
   if (
     status === "uploading" ||
@@ -116,97 +147,93 @@ function buildIndexedRows(
   indexedDocs: IndexedDocument[],
   localDocs: DocumentItem[],
   uploadSession?: UploadSession,
+  serverJob?: IndexProgressResponse | null,
 ): IndexedRow[] {
-  const byKey = new Map<string, IndexedRow>();
-
-  // API registry is the source of truth (dedupe by normalized name)
-  const apiSorted = [...indexedDocs].sort((a, b) =>
-    (b.indexed_at || "").localeCompare(a.indexed_at || ""),
-  );
-  for (const doc of apiSorted) {
-    const key = normalizeDocKey(doc.name);
-    if (!key || byKey.has(key)) continue;
-    byKey.set(key, {
+  // Full append-only history from API (every start / stop / crash / success)
+  const rows: IndexedRow[] = [...indexedDocs]
+    .sort((a, b) => (b.indexed_at || "").localeCompare(a.indexed_at || ""))
+    .map((doc, i) => ({
+      id: doc.id || `${normalizeDocKey(doc.name)}-${doc.indexed_at}-${i}`,
       name: doc.name,
       size_label: doc.size_label,
       indexed_at: doc.indexed_at,
       chunk_count: doc.chunk_count,
       status: doc.status || "indexed",
+      action: doc.action,
+      action_label: doc.action_label,
       error: doc.error || null,
-    });
-  }
+    }));
 
-  // Always surface local failures / in-progress uploads (even if API missed them)
-  for (const doc of localDocs) {
-    if (
-      doc.status !== "error" &&
-      doc.status !== "cancelled" &&
-      doc.status !== "processing" &&
-      doc.status !== "queued"
-    ) {
-      continue;
+  // Live in-progress upload (not yet flushed / still running)
+  if (
+    uploadSession &&
+    (uploadSession.status === "uploading" ||
+      uploadSession.status === "indexing")
+  ) {
+    const liveId = `live:${uploadSession.id}`;
+    if (!rows.some((r) => r.id === liveId)) {
+      rows.unshift({
+        id: liveId,
+        name: uploadSession.fileName,
+        size_label: uploadSession.sizeLabel,
+        indexed_at: new Date(uploadSession.startedAt).toISOString(),
+        chunk_count: null,
+        status: uploadSession.status,
+        action: "upload_started",
+        action_label: "Upload in progress",
+        error: null,
+      });
     }
-    const key = normalizeDocKey(doc.name);
-    if (!key) continue;
-    const existing = byKey.get(key);
-    const live =
-      uploadSession && normalizeDocKey(uploadSession.fileName) === key
-        ? uploadSession
-        : undefined;
-
-    let status: string = doc.status;
-    if (live) {
-      if (live.status === "uploading" || live.status === "indexing") {
-        status = live.status;
-      } else if (live.status === "error" || live.status === "cancelled") {
-        status = live.status;
-      } else if (live.status === "done") {
-        status = "indexed";
-      }
-    }
-
-    // A fresh failure wins over a prior successful index for the same file
-    const errorText =
-      live?.error ||
-      doc.error ||
-      (status === "error" ? existing?.error || "Upload failed" : null);
-
-    byKey.set(key, {
-      name: existing?.name || doc.name,
-      size_label: doc.sizeLabel || existing?.size_label || "",
-      indexed_at: doc.addedAt || existing?.indexed_at || new Date().toISOString(),
-      chunk_count:
-        status === "error" || status === "cancelled"
-          ? null
-          : (existing?.chunk_count ?? null),
-      status,
-      error: errorText,
-    });
-  }
-
-  if (uploadSession) {
-    const key = normalizeDocKey(uploadSession.fileName);
-    if (key) {
-      const existing = byKey.get(key);
-      const status =
-        uploadSession.status === "done" ? "indexed" : uploadSession.status;
-      byKey.set(key, {
-        name: existing?.name || uploadSession.fileName,
-        size_label: uploadSession.sizeLabel || existing?.size_label || "",
-        indexed_at:
-          existing?.indexed_at ||
-          new Date(uploadSession.startedAt).toISOString(),
-        chunk_count:
-          status === "error" || status === "cancelled"
-            ? null
-            : (existing?.chunk_count ?? null),
-        status,
-        error: uploadSession.error || existing?.error || null,
+  } else if (
+    serverJob &&
+    (serverJob.status === "running" || serverJob.status === "cancelling") &&
+    (serverJob.filename || serverJob.message)
+  ) {
+    const name = serverJob.filename || "Indexing…";
+    const liveId = `live:server:${normalizeDocKey(name)}`;
+    if (!rows.some((r) => r.id === liveId)) {
+      rows.unshift({
+        id: liveId,
+        name,
+        size_label: "",
+        indexed_at: new Date().toISOString(),
+        chunk_count: null,
+        status: "indexing",
+        action: "upload_started",
+        action_label:
+          serverJob.status === "cancelling"
+            ? "Stopping…"
+            : "Upload in progress",
+        error: null,
       });
     }
   }
 
-  return Array.from(byKey.values()).sort((a, b) =>
+  // Surface local failures that the API may not have recorded yet
+  for (const doc of localDocs) {
+    if (doc.status !== "error" && doc.status !== "cancelled") continue;
+    const recent = rows.find(
+      (r) =>
+        normalizeDocKey(r.name) === normalizeDocKey(doc.name) &&
+        (r.status === doc.status ||
+          Date.now() - new Date(r.indexed_at).getTime() < 15_000),
+    );
+    if (recent) continue;
+    rows.unshift({
+      id: `local:${normalizeDocKey(doc.name)}:${doc.status}:${doc.addedAt || Date.now()}`,
+      name: doc.name,
+      size_label: doc.sizeLabel,
+      indexed_at: doc.addedAt || new Date().toISOString(),
+      chunk_count: null,
+      status: doc.status,
+      action: doc.status === "cancelled" ? "upload_stopped" : "upload_failed",
+      action_label:
+        doc.status === "cancelled" ? "Upload stopped" : "Upload failed",
+      error: doc.error || null,
+    });
+  }
+
+  return rows.sort((a, b) =>
     (b.indexed_at || "").localeCompare(a.indexed_at || ""),
   );
 }
@@ -262,6 +289,7 @@ export default function KnowledgeWorkspacePage() {
   const [indexedLoading, setIndexedLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [uploadSession, setUploadSession] = useState<UploadSession | undefined>();
+  const [serverJob, setServerJob] = useState<IndexProgressResponse | null>(null);
 
   useEffect(() => {
     setKbResolved(false);
@@ -292,7 +320,7 @@ export default function KnowledgeWorkspacePage() {
     };
   }, []);
 
-  // Keep upload progress alive across Documents / Graph / Chat tab switches
+  // Keep upload progress alive across Documents / Indexed / Graph / Chat tabs
   useEffect(() => {
     const pull = () => {
       setUploadSession(getActiveUploadForKb(params.id));
@@ -301,6 +329,29 @@ export default function KnowledgeWorkspacePage() {
     pull();
     return subscribeUploadSessions(pull);
   }, [params.id, syncKb]);
+
+  // Also poll server job so Indexed (and refresh) still show the progress box
+  useEffect(() => {
+    if (!kb || (kb.tool !== "falkordb" && kb.tool !== "neo4j")) {
+      setServerJob(null);
+      return;
+    }
+    let cancelled = false;
+    const tick = async () => {
+      const job = await fetchIndexProgress({
+        kbId: kb.id,
+        graph: kb.graphName || kb.id,
+      });
+      if (cancelled) return;
+      setServerJob(job);
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 1200);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [kb?.id, kb?.tool, kb?.graphName]);
 
   // Recover docs stuck on "processing" after a remount with no live upload
   useEffect(() => {
@@ -334,8 +385,82 @@ export default function KnowledgeWorkspacePage() {
       (uploadSession.status === "uploading" ||
         uploadSession.status === "indexing"),
   );
-  const progress = uploadSession?.progress ?? null;
-  const progressFile = uploadSession?.fileName ?? "";
+  const serverActive = Boolean(
+    serverJob &&
+      (serverJob.status === "running" || serverJob.status === "cancelling"),
+  );
+  /** While indexing, freeze the Graph tab — no mid-upload partial refreshes */
+  const indexingBusy = uploading || serverActive;
+  const serverJobFresh = Boolean(
+    serverJob?.updated_at &&
+      Date.now() / 1000 - serverJob.updated_at < 120,
+  );
+  const progress: UploadProgress | null = useMemo(() => {
+    const sessionProgress =
+      uploadSession &&
+      (uploadSession.status === "uploading" ||
+        uploadSession.status === "indexing" ||
+        uploadSession.status === "done" ||
+        uploadSession.status === "error" ||
+        uploadSession.status === "cancelled")
+        ? uploadSession.progress
+        : null;
+
+    if (sessionProgress && (uploading || uploadSession)) {
+      // Merge server episode counts when available, but never lower the %
+      if (serverActive && serverJob) {
+        const serverPct = serverJob.percent || 0;
+        return {
+          ...sessionProgress,
+          percent: Math.max(sessionProgress.percent, serverPct),
+          message: serverJob.message || sessionProgress.message,
+          logs: serverJob.logs?.length ? serverJob.logs : sessionProgress.logs,
+          done: serverJob.done ?? sessionProgress.done,
+          total: serverJob.total ?? sessionProgress.total,
+        };
+      }
+      return sessionProgress;
+    }
+    if (serverActive || (serverJobFresh && serverJob)) {
+      return {
+        percent: serverJob!.percent || 0,
+        phase:
+          serverJob!.status === "done"
+            ? "done"
+            : serverJob!.phase === "upload"
+              ? "upload"
+              : "indexing",
+        message: serverJob!.message || undefined,
+        logs: serverJob!.logs?.length ? serverJob!.logs : undefined,
+        done: serverJob!.done,
+        total: serverJob!.total,
+      };
+    }
+    if (uploadSession?.progress) return uploadSession.progress;
+    return null;
+  }, [uploadSession, serverJob, serverActive, serverJobFresh, uploading]);
+  const progressFile =
+    uploadSession?.fileName || serverJob?.filename || "";
+  const showProgressBox = Boolean(
+    uploading ||
+      serverActive ||
+      (uploadSession &&
+        (uploadSession.status === "cancelled" ||
+          uploadSession.status === "error" ||
+          uploadSession.status === "done")) ||
+      (serverJobFresh &&
+        serverJob &&
+        (serverJob.status === "cancelled" ||
+          serverJob.status === "error" ||
+          serverJob.status === "done")),
+  );
+  const progressError =
+    uploadSession?.error ||
+    (serverJobFresh &&
+    (serverJob?.status === "error" || serverJob?.status === "cancelled")
+      ? serverJob.message
+      : "") ||
+    "";
 
   useEffect(() => {
     if (!uploadSession) {
@@ -368,7 +493,7 @@ export default function KnowledgeWorkspacePage() {
     } finally {
       setGraphLoading(false);
     }
-  }, [kb]);
+  }, [kb?.id, kb?.tool, kb?.graphName]);
 
   const loadIndexed = useCallback(async () => {
     if (!kb || (kb.tool !== "falkordb" && kb.tool !== "neo4j")) {
@@ -391,18 +516,25 @@ export default function KnowledgeWorkspacePage() {
     } finally {
       setIndexedLoading(false);
     }
-  }, [kb]);
+  }, [kb?.id, kb?.tool, kb?.graphName]);
 
   const indexedRows = useMemo(
-    () => buildIndexedRows(indexedDocs, kb?.documents ?? [], uploadSession),
-    [indexedDocs, kb?.documents, uploadSession],
+    () =>
+      buildIndexedRows(
+        indexedDocs,
+        kb?.documents ?? [],
+        uploadSession,
+        serverJob,
+      ),
+    [indexedDocs, kb?.documents, uploadSession, serverJob],
   );
 
   useEffect(() => {
-    if (tab === "graph" && kb) {
+    // Wait until indexing finishes so the canvas doesn't refresh with partial nodes
+    if (tab === "graph" && kb && !indexingBusy) {
       void loadGraph();
     }
-  }, [tab, kb?.id, kb?.tool, loadGraph]);
+  }, [tab, kb?.id, kb?.tool, indexingBusy, loadGraph]);
 
   useEffect(() => {
     if (tab === "indexed" && kb) {
@@ -421,10 +553,32 @@ export default function KnowledgeWorkspacePage() {
       kb &&
       (kb.tool === "falkordb" || kb.tool === "neo4j")
     ) {
-      if (finished.status === "done") void loadGraph();
+      if (finished.status === "done" && !indexingBusy) void loadGraph();
       void loadIndexed();
     }
-  }, [uploadSession?.status, params.id, kb?.tool, loadGraph, loadIndexed]);
+  }, [
+    uploadSession?.status,
+    params.id,
+    kb?.tool,
+    indexingBusy,
+    loadGraph,
+    loadIndexed,
+  ]);
+
+  useEffect(() => {
+    if (
+      !serverJob ||
+      (serverJob.status !== "done" &&
+        serverJob.status !== "error" &&
+        serverJob.status !== "cancelled")
+    ) {
+      return;
+    }
+    void loadIndexed();
+    if (serverJob.status === "done" && tab === "graph" && !indexingBusy) {
+      void loadGraph();
+    }
+  }, [serverJob?.status, tab, indexingBusy, loadIndexed, loadGraph]);
 
   const tabs = useMemo(
     () =>
@@ -465,6 +619,13 @@ export default function KnowledgeWorkspacePage() {
 
   const stopUpload = () => {
     abortKbUploads(kb.id);
+    // Also stop server-side job when Indexed recovered progress without a local session
+    if (serverActive) {
+      void cancelUploadIndex({
+        kbId: kb.id,
+        graph: kb.graphName || kb.id,
+      });
+    }
   };
 
   const onUpload = async (files: FileList | null) => {
@@ -518,18 +679,24 @@ export default function KnowledgeWorkspacePage() {
 
     setDeleting(true);
     setUploadError("");
+    const tool = toolToApi(kb.tool);
+    const kbId = kb.id;
+    const graph = kb.graphName;
     try {
       if (uploading) stopUpload();
-      await deleteBackendGraph(toolToApi(kb.tool), {
-        clearFiles: true,
-        kbId: kb.id,
-        graph: kb.graphName,
-      });
-      deleteKnowledge(kb.id);
+      // Remove from library immediately — don't wait on slow DB wipe
+      deleteKnowledge(kbId);
       router.push("/library");
-    } catch (err) {
-      // Allow removing the library entry even if Chroma/Neo4j is offline
-      deleteKnowledge(kb.id);
+      void deleteBackendGraph(tool, {
+        clearFiles: true,
+        kbId,
+        graph,
+        timeoutMs: 20_000,
+      }).catch(() => {
+        /* library entry already removed */
+      });
+    } catch {
+      deleteKnowledge(kbId);
       router.push("/library");
     } finally {
       setDeleting(false);
@@ -651,10 +818,10 @@ export default function KnowledgeWorkspacePage() {
         </div>
       </div>
 
-      {progress || uploading ? (
+      {showProgressBox ? (
         <div className="neu-raised-sm flex flex-col gap-3 rounded-[18px] px-4 py-4">
           <div className="flex items-start gap-3">
-            {uploading ? (
+            {uploading || serverActive ? (
               <LoadingSpinner
                 size="md"
                 label="Uploading"
@@ -665,35 +832,57 @@ export default function KnowledgeWorkspacePage() {
               <ProgressBar
                 percent={progress?.percent ?? 0}
                 label={
-                  progress?.phase === "upload"
-                    ? "Uploading"
-                    : progress?.phase === "indexing"
-                      ? "Extracting & indexing graph"
-                      : progress?.phase === "done"
-                        ? "Done"
-                        : "Working"
+                  serverJob?.status === "cancelling"
+                    ? "Stopping indexing…"
+                    : progress?.phase === "upload"
+                      ? "Uploading"
+                      : progress?.phase === "indexing"
+                        ? "Extracting & indexing graph"
+                        : progress?.phase === "done"
+                          ? "Done"
+                          : "Working"
                 }
                 detail={
                   progressFile
                     ? `${progressFile} · ${progress?.percent ?? 0}% · elapsed ${formatElapsed(elapsedSec)}${
                         progress?.phase === "indexing"
-                          ? " · large books can take several minutes"
+                          ? progress?.total
+                            ? ` · episode ${progress.done ?? 0}/${progress.total}`
+                            : " · large books can take several minutes"
                           : ""
                       }`
                     : `Elapsed ${formatElapsed(elapsedSec)}`
                 }
               />
+              {(progress?.phase === "indexing" || serverActive) &&
+              (progress?.message || (progress?.logs && progress.logs.length)) ? (
+                <div className="mt-3 neu-inset rounded-[14px] px-3 py-2.5">
+                  {progress?.message ? (
+                    <p className="text-xs font-medium text-[var(--neu-text)]">
+                      {progress.message}
+                    </p>
+                  ) : null}
+                  {progress?.logs && progress.logs.length > 0 ? (
+                    <ul className="mt-1.5 max-h-28 space-y-0.5 overflow-y-auto font-mono text-[10px] leading-relaxed text-[var(--neu-muted)]">
+                      {progress.logs.slice(-8).map((line, i) => (
+                        <li key={`${i}-${line.slice(0, 24)}`}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs text-[var(--neu-muted)]">
-              Upload keeps running if you switch to Indexed, Graph, or Chat.
+              Stop cancels Graphiti and removes only this upload from the graph.
             </p>
-            {uploading ? (
+            {uploading || serverActive ? (
               <NeuButton
                 type="button"
                 variant="ghost"
                 onClick={stopUpload}
+                disabled={serverJob?.status === "cancelling"}
                 className="text-[var(--neu-danger)]"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
@@ -701,8 +890,8 @@ export default function KnowledgeWorkspacePage() {
               </NeuButton>
             ) : null}
           </div>
-          {uploadSession?.error ? (
-            <p className="text-sm text-[var(--neu-danger)]">{uploadSession.error}</p>
+          {progressError ? (
+            <p className="text-sm text-[var(--neu-danger)]">{progressError}</p>
           ) : null}
         </div>
       ) : null}
@@ -713,9 +902,9 @@ export default function KnowledgeWorkspacePage() {
             <h2 className="font-display text-xl font-semibold">Add documents</h2>
             <p className="text-sm text-[var(--neu-muted)]">
               {kb.tool === "falkordb"
-                ? "PDF, TXT, EPUB, DJVU — scanned PDFs use local Dots.OCR, then Graphiti → FalkorDB."
+                ? "PDF, TXT, EPUB, DJVU — scanned PDFs use Gemini OCR, then Graphiti → FalkorDB."
                 : kb.tool === "neo4j"
-                  ? "PDF, TXT, EPUB, DJVU — scanned PDFs use local Dots.OCR, then Graphiti → Neo4j."
+                  ? "PDF, TXT, EPUB, DJVU — scanned PDFs use Gemini OCR, then Graphiti → Neo4j."
                   : "PDF, TXT, EPUB, DJVU — stored locally. Vector indexing into Chroma is not wired yet."}
             </p>
             <label
@@ -803,7 +992,18 @@ export default function KnowledgeWorkspacePage() {
                         </p>
                       ) : null}
                       {isActive && progress ? (
-                        <ProgressBar percent={progress.percent} label="Progress" />
+                        <div className="flex flex-col gap-2">
+                          <ProgressBar
+                            percent={progress.percent}
+                            label="Progress"
+                            detail={progress.message}
+                          />
+                          {progress.logs && progress.logs.length > 0 ? (
+                            <p className="truncate font-mono text-[10px] text-[var(--neu-muted)]">
+                              {progress.logs[progress.logs.length - 1]}
+                            </p>
+                          ) : null}
+                        </div>
                       ) : null}
                     </li>
                   );
@@ -850,12 +1050,12 @@ export default function KnowledgeWorkspacePage() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-xl font-semibold">
-                Indexed in knowledge graph
+                Document action history
               </h2>
               <p className="mt-1 text-sm text-[var(--neu-muted)]">
                 {kb.tool === "falkordb" || kb.tool === "neo4j"
-                  ? `Documents indexed into this ${TOOL_LABELS[kb.tool]} graph — status and errors included.`
-                  : "Indexed document table is available for FalkorDB and Neo4j knowledge bases."}
+                  ? `Every upload, stop, crash, and success for this ${TOOL_LABELS[kb.tool]} knowledge base.`
+                  : "Action history is available for FalkorDB and Neo4j knowledge bases."}
               </p>
             </div>
             {kb.tool === "falkordb" || kb.tool === "neo4j" ? (
@@ -887,19 +1087,23 @@ export default function KnowledgeWorkspacePage() {
             <LoadingBlock label="Loading indexed documents…" />
           ) : indexedRows.length === 0 ? (
             <div className="neu-inset rounded-[22px] px-4 py-8 text-center text-sm text-[var(--neu-muted)]">
-              No documents indexed yet. Upload a PDF on the Documents tab.
+              No document actions yet. Upload a PDF on the Documents tab — every
+              start, stop, crash, and success will appear here.
             </div>
           ) : (
             <div className="neu-inset overflow-x-auto rounded-[22px]">
-              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[720px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-[var(--neu-border)] text-[var(--neu-muted)]">
                     <th className="px-4 py-3 font-medium">Document</th>
-                    <th className="px-4 py-3 font-medium">Size</th>
+                    <th className="px-4 py-3 font-medium">Action</th>
                     <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Error</th>
+                    <th className="px-4 py-3 font-medium">Detail</th>
                     <th className="px-4 py-3 font-medium">Date &amp; time</th>
                     <th className="hidden px-4 py-3 font-medium sm:table-cell">
+                      Size
+                    </th>
+                    <th className="hidden px-4 py-3 font-medium md:table-cell">
                       Chunks
                     </th>
                   </tr>
@@ -907,14 +1111,14 @@ export default function KnowledgeWorkspacePage() {
                 <tbody>
                   {indexedRows.map((doc) => (
                     <tr
-                      key={normalizeDocKey(doc.name)}
+                      key={doc.id}
                       className="border-b border-[var(--neu-border)]/60 last:border-0"
                     >
-                      <td className="max-w-[180px] truncate px-4 py-3 font-medium sm:max-w-none">
+                      <td className="max-w-[160px] truncate px-4 py-3 font-medium sm:max-w-none">
                         {doc.name}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-[var(--neu-muted)]">
-                        {doc.size_label}
+                      <td className="whitespace-nowrap px-4 py-3 text-[var(--neu-text)]">
+                        {formatIndexedAction(doc)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <Badge tone={statusBadgeTone(doc.status)}>
@@ -926,15 +1130,22 @@ export default function KnowledgeWorkspacePage() {
                             : ""}
                         </Badge>
                       </td>
-                      <td className="max-w-[240px] px-4 py-3 text-[var(--neu-danger)]">
-                        {doc.status === "error" || doc.error
-                          ? doc.error || "Upload failed"
-                          : "—"}
+                      <td className="max-w-[220px] px-4 py-3 text-[var(--neu-muted)]">
+                        {doc.error ? (
+                          <span className="text-[var(--neu-danger)]">
+                            {doc.error}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-[var(--neu-muted)]">
                         {formatIndexedAt(doc.indexed_at)}
                       </td>
-                      <td className="hidden px-4 py-3 text-[var(--neu-muted)] sm:table-cell">
+                      <td className="hidden whitespace-nowrap px-4 py-3 text-[var(--neu-muted)] sm:table-cell">
+                        {doc.size_label || "—"}
+                      </td>
+                      <td className="hidden px-4 py-3 text-[var(--neu-muted)] md:table-cell">
                         {doc.chunk_count != null ? doc.chunk_count : "—"}
                       </td>
                     </tr>
@@ -954,15 +1165,17 @@ export default function KnowledgeWorkspacePage() {
                 Knowledge graph
               </h2>
               <p className="mt-0.5 text-xs text-[var(--neu-muted)] sm:text-sm">
-                {graphLoading
-                  ? `Loading from ${TOOL_LABELS[kb.tool]}…`
-                  : graph
-                    ? `${graph.node_count} nodes · ${graph.edge_count} edges${
-                        kb.tool === "falkordb" || kb.tool === "neo4j"
-                          ? ` · ${graph.graph}`
-                          : ""
-                      }`
-                    : `Live view from ${TOOL_LABELS[kb.tool]}`}
+                {indexingBusy
+                  ? "Building graph… updates appear when indexing finishes"
+                  : graphLoading
+                    ? `Loading from ${TOOL_LABELS[kb.tool]}…`
+                    : graph
+                      ? `${graph.node_count} nodes · ${graph.edge_count} edges${
+                          kb.tool === "falkordb" || kb.tool === "neo4j"
+                            ? ` · ${graph.graph}`
+                            : ""
+                        }`
+                      : `Live view from ${TOOL_LABELS[kb.tool]}`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -972,12 +1185,12 @@ export default function KnowledgeWorkspacePage() {
                 type="button"
                 className="!min-h-9 !px-3 text-sm"
                 onClick={() => void loadGraph()}
-                disabled={graphLoading}
+                disabled={graphLoading || indexingBusy}
               >
-                {graphLoading ? (
+                {graphLoading || indexingBusy ? (
                   <>
                     <LoadingSpinner size="sm" label="Refreshing graph" />
-                    Loading…
+                    {indexingBusy ? "Indexing…" : "Loading…"}
                   </>
                 ) : (
                   "Refresh"
@@ -1003,7 +1216,14 @@ export default function KnowledgeWorkspacePage() {
             <p className="mb-3 text-sm text-[var(--neu-danger)]">{graphError}</p>
           ) : null}
 
-          <GraphCanvas snapshot={graph} loading={graphLoading} tool={kb.tool} />
+          <GraphCanvas
+            snapshot={graph}
+            loading={graphLoading || indexingBusy}
+            indexing={indexingBusy}
+            tool={kb.tool}
+            progressPercent={progress?.percent}
+            progressMessage={progress?.message}
+          />
         </NeuCard>
       ) : null}
 
@@ -1118,18 +1338,39 @@ export default function KnowledgeWorkspacePage() {
 function GraphCanvas({
   snapshot,
   loading,
+  indexing,
   tool,
+  progressPercent,
+  progressMessage,
 }: {
   snapshot: GraphSnapshot | null;
   loading: boolean;
+  indexing?: boolean;
   tool: KnowledgeBase["tool"];
+  progressPercent?: number;
+  progressMessage?: string;
 }) {
   if (loading) {
+    const label = indexing
+      ? progressMessage?.trim()
+        ? progressMessage
+        : progressPercent != null
+          ? `Building knowledge graph… ${Math.round(progressPercent)}%`
+          : "Building knowledge graph…"
+      : "Loading graph…";
     return (
-      <LoadingBlock
-        className="min-h-[280px]"
-        label="Loading graph…"
-      />
+      <LoadingBlock className="min-h-[280px]" label={label}>
+        {indexing ? (
+          <>
+            {label}
+            <span className="mt-1 block text-xs text-[var(--neu-muted)]">
+              Nodes and links appear here when indexing is complete.
+            </span>
+          </>
+        ) : (
+          label
+        )}
+      </LoadingBlock>
     );
   }
 

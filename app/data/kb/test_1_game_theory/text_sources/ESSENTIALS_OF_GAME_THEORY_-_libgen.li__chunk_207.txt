@@ -1,0 +1,1 @@
+define mixed strategy natural way probability distribution pure strategy denote mixed strategy s s s set mix strategy furthermore use notation s denote probability j j j mixedstrategys thatagent j playsactiona giventhat jstypeis j j j pause reconsider definition agent expect utility

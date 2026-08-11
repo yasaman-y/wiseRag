@@ -123,15 +123,45 @@ def _needs_ocr(text: str, *, min_chars: int = 40) -> bool:
 
 
 def extract_text_from_pdf(path: str, *, use_ocr: bool = True) -> str:
-    """Native PDF text first; if empty/scanned, OCR with local Dots.OCR."""
+    """Native PDF text first; if empty/scanned, OCR (Gemini or Dots.OCR)."""
     text = extract_text_from_pdf_native(path)
     if not use_ocr or not _needs_ocr(text):
         return text
 
-    from ocr_dots import ocr_pdf_with_dots
+    provider = (os.getenv("OCR_PROVIDER") or "gemini").strip().lower()
+    print(
+        f"PDF has little/no text — running OCR ({provider}) on "
+        f"{os.path.basename(path)}…"
+    )
 
-    print(f"PDF has little/no text — running Dots.OCR on {os.path.basename(path)}…")
-    ocr_text = ocr_pdf_with_dots(path)
+    ocr_text = ""
+    if provider in {"gemini", "google"}:
+        from ocr_gemini import ocr_pdf_with_gemini
+
+        ocr_text = ocr_pdf_with_gemini(path)
+    elif provider in {"dots", "dots_ocr", "local"}:
+        from ocr_dots import ocr_pdf_with_dots
+
+        ocr_text = ocr_pdf_with_dots(path)
+    elif provider in {"auto", "fallback"}:
+        # Prefer local Dots if up; otherwise Gemini
+        try:
+            from ocr_dots import ocr_pdf_with_dots, ocr_server_reachable
+
+            if ocr_server_reachable():
+                ocr_text = ocr_pdf_with_dots(path, ensure_server=False)
+            else:
+                raise RuntimeError("Dots.OCR not running")
+        except Exception as dots_err:
+            print(f"Dots.OCR unavailable ({dots_err}); falling back to Gemini OCR…")
+            from ocr_gemini import ocr_pdf_with_gemini
+
+            ocr_text = ocr_pdf_with_gemini(path)
+    else:
+        raise ValueError(
+            f"Unsupported OCR_PROVIDER={provider!r}. Use gemini, dots, or auto."
+        )
+
     if ocr_text:
         return ocr_text
     return text

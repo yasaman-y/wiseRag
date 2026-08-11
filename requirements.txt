@@ -10,8 +10,9 @@ python-dotenv>=1.0.0
 # Knowledge graph / LLM / vector
 graphrag_sdk==0.6.2
 graphiti-core[falkordb]>=0.29.0
-FalkorDB==1.0.10
-redis==5.2.1
+# FalkorDB 1.6+ needs redis>=7; redis 8.x needs our falkordb_compat patch
+FalkorDB>=1.6.0,<2
+redis>=7.1.0,<9
 neo4j>=5.26.0
 chromadb>=1.0.0
 openai==1.65.4

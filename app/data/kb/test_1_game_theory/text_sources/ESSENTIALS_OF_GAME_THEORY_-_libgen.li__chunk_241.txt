@@ -1,0 +1,1 @@
+symmetry axiom state agent receive payment v v v axiom symmetry forany ifi j n n j second agent dummy player contribute cid s suchthati s v v v s s thedummyplayer v v v axiom dummyplayer forany ifi isadummyplayerthen n v v s achievesapayoffof v v s stheagent v v v v axiom additivity

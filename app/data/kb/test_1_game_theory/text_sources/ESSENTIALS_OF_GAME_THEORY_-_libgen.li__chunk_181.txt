@@ -1,0 +1,1 @@
+definition definition stochasticgame stochastic game know markov game tupleq n p rwhere n p q q cid pq qistheprobabil tostateq cid r r r r wherer q n definition assume strategy space agent game difference game payoff function

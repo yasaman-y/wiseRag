@@ -83,20 +83,19 @@ export default function CreateKnowledgePage() {
         chunking,
         graphName: resolvedGraph,
       });
-      if (needsGraph) {
-        try {
-          await registerKnowledgeBase({
-            kbId: kb.id,
-            name: kb.name,
-            graph: kb.graphName,
-            chunking: kb.chunking,
-          });
-        } catch (err) {
-          // Local KB still works; graph is created on first PDF upload
-          console.warn("Backend KB register skipped:", err);
-        }
-      }
+      // Open workspace immediately — don't block on a slow/hung API register
       router.push(`/library/${kb.id}`);
+      if (needsGraph) {
+        void registerKnowledgeBase({
+          kbId: kb.id,
+          name: kb.name,
+          graph: kb.graphName,
+          chunking: kb.chunking,
+          timeoutMs: 8_000,
+        }).catch((err) => {
+          console.warn("Backend KB register skipped:", err);
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create knowledge base");
       setCreating(false);

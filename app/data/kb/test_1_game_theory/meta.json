@@ -1,6 +1,6 @@
 {
-  "kb_id": "a9d9f3b5-5ed6-4e36-b160-133da2360a96",
+  "kb_id": "3c5daa52-9975-4d21-8404-5a821dab94ca",
   "name": "test_1_game_theory",
   "graph": "test_1_game_theory",
-  "chunking": "fixed"
+  "chunking": "semantic"
 }

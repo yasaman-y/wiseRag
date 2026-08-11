@@ -3,6 +3,7 @@
 import { BookOpen, CircleHelp, Home, Library, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 const items = [
   { href: "/", label: "Home", icon: Home },
@@ -24,7 +25,7 @@ export function LeftNav() {
   return (
     <>
       {/* Desktop / large tablet: left rail */}
-      <aside className="left-nav-rail sticky top-0 z-30 hidden h-dvh w-[var(--nav-width)] flex-col items-center gap-5 border-r border-white/40 py-6 pe-1 ps-2 lg:flex">
+      <aside className="left-nav-rail sticky top-0 z-30 hidden h-dvh w-[var(--nav-width)] flex-col items-center gap-5 border-r border-[var(--left-nav-border)] py-6 pe-1 ps-2 lg:flex">
         <Link
           href="/"
           className="neu-raised-sm flex h-12 w-12 items-center justify-center rounded-full font-display text-lg font-bold text-[var(--neu-accent)] xl:h-14 xl:w-14"
@@ -57,11 +58,13 @@ export function LeftNav() {
             );
           })}
         </nav>
+
+        <ThemeToggle className="mt-auto" />
       </aside>
 
       {/* Phone / iPad portrait: bottom bar */}
       <nav
-        className="bottom-nav fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around gap-1 border-t border-white/50 bg-[var(--neu-bg)]/95 px-2 pt-2 shadow-[0_-8px_24px_rgba(209,217,230,0.45)] backdrop-blur-md lg:hidden"
+        className="bottom-nav fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around gap-0.5 border-t border-[var(--bottom-nav-border)] bg-[var(--neu-bg)]/95 px-1.5 pt-2 shadow-[var(--bottom-nav-shadow)] backdrop-blur-md lg:hidden"
         aria-label="Primary"
       >
         {items.map(({ href, label, icon: Icon }) => {
@@ -71,7 +74,7 @@ export function LeftNav() {
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-2 text-[11px] transition-all sm:text-xs ${
+              className={`flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-0.5 py-2 text-[10px] transition-all sm:text-xs ${
                 active ? "neu-accent" : "text-[var(--neu-muted)]"
               }`}
             >
@@ -80,6 +83,9 @@ export function LeftNav() {
             </Link>
           );
         })}
+        <div className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center">
+          <ThemeToggle compact />
+        </div>
       </nav>
     </>
   );

@@ -1,0 +1,1 @@
+coalitional game n v x asashorthandfor n v definition feasiblepayoff give coalitional game n feasible payoff set cid definedas x rn x v n word feasible payoff set contain payoff vector distribute v definition preimputation

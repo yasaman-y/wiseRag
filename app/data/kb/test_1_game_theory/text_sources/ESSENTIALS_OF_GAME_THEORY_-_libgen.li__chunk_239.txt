@@ -1,0 +1,1 @@
+give coalitional game n preimputation set cid denotedp isdefinedas x rn x v n v c definition imputation theimputationset isdefine p v x n x gtessential moclcls

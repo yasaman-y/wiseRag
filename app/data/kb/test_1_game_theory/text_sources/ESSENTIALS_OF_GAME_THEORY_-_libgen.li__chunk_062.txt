@@ -1,0 +1,1 @@
+definition minmaxtwoplayer player argmin si max si uis si player minmax value min si max si uis si nplayer games n define player minmax strategy player j bit complicated

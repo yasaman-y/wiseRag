@@ -1,0 +1,1 @@
+definition nashequilibrium astrategyprofile s s isanashequilibrium n ifforallagentsis isabestresponsetosi

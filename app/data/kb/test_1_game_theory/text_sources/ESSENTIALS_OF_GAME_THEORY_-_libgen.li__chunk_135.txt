@@ -1,0 +1,1 @@
+algorithm backwardinduction describe figure variable util child childh denote element vector correspond utility player h player get node h similarly well util vector give utility player

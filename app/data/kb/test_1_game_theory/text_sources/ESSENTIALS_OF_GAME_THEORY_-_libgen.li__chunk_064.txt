@@ -1,0 +1,1 @@
+nplayer game minmax strategy player cid player j component mixedstrategy profile sj expression argmin sj max sj u js j sjwhere j jasbeforetheminmax valueforplayer j ismin sj max sj u js j sj thattheagent canthenplay tominimizei twoplayer game player minmax value equal maxmin value

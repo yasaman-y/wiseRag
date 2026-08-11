@@ -1,0 +1,1 @@
+bayesian game set notknowanybodystype definition agenti inabayesiangame cid n p u agent strategy give s agent type give definedas cid cid

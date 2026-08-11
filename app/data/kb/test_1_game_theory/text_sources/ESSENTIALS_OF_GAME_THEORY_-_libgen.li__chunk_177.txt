@@ -1,0 +1,1 @@
+definition enforceable apayoffprofiler r r r isenforceableif n n v r definition feasible apayoffprofiler r r r cid n cid nonnegativevalue u awith aa aa word payoff profile feasible convex rational combination outcomese theorem folktheorem consider nplayer normalform game g payoff profiler r r r n

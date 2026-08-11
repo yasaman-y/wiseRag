@@ -1,0 +1,1 @@
+sinceneitheranagent agent actually choose maxmin minmax strategy rise solution concept straightforward way mixedstrategy profile s s s give game s maxmin strategy player s maxmin gtessential moclcls equilibrium theorem minimax theorem von neumann

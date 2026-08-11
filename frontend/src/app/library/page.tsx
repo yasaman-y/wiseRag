@@ -42,28 +42,25 @@ export default function LibraryPage() {
 
     setBusyId(id);
     setError("");
-    try {
-      const result = await deleteBackendGraph(toolToApi(tool), {
-        clearFiles: true,
-        kbId: id,
-        graph: graphName,
-      });
-      deleteKnowledge(id);
-      if (result.warnings?.length) {
-        setError(result.warnings[0]);
-      }
-    } catch (err) {
-      // Still drop the library card if the API is down / unreachable
-      deleteKnowledge(id);
-      setError(
-        err instanceof Error
-          ? `Removed from library. Backend wipe skipped: ${err.message}`
-          : "Removed from library; backend wipe skipped.",
-      );
-      refresh();
-    } finally {
-      setBusyId(null);
-    }
+    // Drop the card immediately; wipe backends in the background
+    deleteKnowledge(id);
+    void deleteBackendGraph(toolToApi(tool), {
+      clearFiles: true,
+      kbId: id,
+      graph: graphName,
+      timeoutMs: 20_000,
+    })
+      .then((result) => {
+        if (result.warnings?.length) setError(result.warnings[0]);
+      })
+      .catch((err) => {
+        setError(
+          err instanceof Error
+            ? `Removed from library. Backend wipe: ${err.message}`
+            : "Removed from library; backend wipe may still be running.",
+        );
+      })
+      .finally(() => setBusyId(null));
   };
 
   const onClearAll = async () => {

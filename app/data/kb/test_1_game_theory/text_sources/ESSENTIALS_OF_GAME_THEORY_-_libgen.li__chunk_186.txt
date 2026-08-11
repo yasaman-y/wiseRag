@@ -1,0 +1,1 @@
+definition markov strategy markov strategy s behavioral strategy cid cid cid cid s h s h ifq q whereq andq andh respectively t ij t ij t t t t t t definition stationarystrategy

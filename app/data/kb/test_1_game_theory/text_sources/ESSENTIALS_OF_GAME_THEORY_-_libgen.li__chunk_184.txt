@@ -1,0 +1,1 @@
+finally singlecontroller stochastic game transition probability depend action q q qtdenote t history t stage stochastic game let h set possible history t cid length set deterministic strategy cartesian product require tht s strategy consist mixture deterministic strategy

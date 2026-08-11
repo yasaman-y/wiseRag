@@ -1,0 +1,1 @@
+observe procedure return equilibrium strategy n player describe label node vector n real number h zthen returnuh h isaterminalnode good util foralla hdo util child backwardinduction h util childh good utilh well util util child returnb util figure procedure find value sample subgameperfect nash equilibrium gtessential moclcls h

@@ -2,7 +2,7 @@
  * Upload sessions live outside React so switching Documents/Graph/Chat
  * (or remounting the workspace) does not cancel XHR or lose progress %.
  */
-import { uploadPdf, type UploadProgress, type UploadResult } from "./api";
+import { cancelUploadIndex, uploadPdf, type UploadProgress, type UploadResult } from "./api";
 import type { DocumentItem, RagTool } from "./types";
 
 export type UploadSessionStatus =
@@ -133,7 +133,21 @@ export async function startKbUploads(input: {
         const current = sessions.get(sessionId);
         if (!current) return;
         current.progress = p;
-        current.status = p.phase === "indexing" ? "indexing" : p.phase === "done" ? "done" : "uploading";
+        // Don't let stop-wait polls overwrite a terminal status
+        if (
+          current.status === "cancelled" ||
+          current.status === "error" ||
+          current.status === "done"
+        ) {
+          emit();
+          return;
+        }
+        current.status =
+          p.phase === "indexing"
+            ? "indexing"
+            : p.phase === "done"
+              ? "done"
+              : "uploading";
         emit();
       },
     });
@@ -159,7 +173,9 @@ export async function startKbUploads(input: {
       if (current) {
         current.status = aborted ? "cancelled" : "error";
         current.error = aborted
-          ? "Upload stopped."
+          ? err instanceof Error && err.message
+            ? err.message
+            : "Upload stopped — this document was removed from the graph."
           : err instanceof Error
             ? err.message
             : "Upload failed";
@@ -170,7 +186,9 @@ export async function startKbUploads(input: {
         sizeLabel,
         status: aborted ? "cancelled" : "error",
         error: aborted
-          ? "Upload stopped."
+          ? err instanceof Error && err.message
+            ? err.message
+            : "Upload stopped — this document was removed from the graph."
           : err instanceof Error
             ? err.message
             : "Upload failed",
@@ -196,6 +214,8 @@ export async function startKbUploads(input: {
 export function abortKbUploads(kbId: string) {
   for (const session of getUploadSessionsForKb(kbId)) {
     if (session.status === "uploading" || session.status === "indexing") {
+      // Backend stop first (Graphiti keeps going if we only abort XHR)
+      void cancelUploadIndex({ kbId: session.kbId, graph: session.graph });
       session.abort();
     }
   }

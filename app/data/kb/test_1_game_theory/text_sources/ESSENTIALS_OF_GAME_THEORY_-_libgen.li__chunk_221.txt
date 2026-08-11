@@ -1,0 +1,1 @@
+like algorithm withapayoffvector byexamine thelabelsof hs child nodesthe actual payoff whenthese child node leaf nodesand keep payoff vector agent move h achieve maximal utility new wrinkle chance node receive label expectimax labelsachancenodeh probability child node select

@@ -1,0 +1,1 @@
+action vector assume common knowledge player information allow represent player uncertainty game play uncertainty represent probability distribution set possible game maketwoassumption possible game number agent strategy space

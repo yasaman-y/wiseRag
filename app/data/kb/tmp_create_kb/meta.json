@@ -1,0 +1,6 @@
+{
+  "kb_id": "tmp-create",
+  "name": "tmp",
+  "graph": "tmp_create_kb",
+  "chunking": "semantic"
+}

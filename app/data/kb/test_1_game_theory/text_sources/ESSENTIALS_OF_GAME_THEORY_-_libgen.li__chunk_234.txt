@@ -1,0 +1,1 @@
+agameg n issimpleifforalls n s simple game useful modeling voting situation describe example simple game add requirement coalition win v v s thenforall t s t meet voting game vote require pass bill game superadditive

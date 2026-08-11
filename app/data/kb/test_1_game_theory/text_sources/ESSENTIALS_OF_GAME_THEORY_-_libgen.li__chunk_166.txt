@@ -1,0 +1,1 @@
+definition strategy profile s sequential equilibrium anextensiveformgame g s lim n s wheresnisfullymixe andn isconsistentwith sn infactsince sn isfullymixedn snand cid

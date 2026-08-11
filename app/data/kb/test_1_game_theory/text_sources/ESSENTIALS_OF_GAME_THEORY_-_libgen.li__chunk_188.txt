@@ -1,0 +1,1 @@
+theorem nplayer generalsum discountedreward stochastic game markov perfectequilibrium exist ie stagegame payoff bound average cycle gtessential moclcls reach positive probability regardless strategy adopt game theorem
